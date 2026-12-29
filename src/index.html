@@ -36,14 +36,8 @@ h1,h2,h3,.go,.alt,.seg button,#names,#clock,#res,.lab,#lv button,.count{font-fam
 #clock{font-size:25px;font-weight:700;min-width:50px;text-align:right}
 #clock.low{color:#ff7a5c}
 #ctl{position:absolute;left:0;right:0;bottom:0;padding:0 12px calc(max(var(--sb),8px) + 4px);pointer-events:none}
-#pool{background:var(--panel);border:1px solid var(--line);border-radius:3px;padding:7px 10px 6px;height:66px}
-#pips{display:flex;gap:6px}
-#pips i{flex:1;height:26px;background:#0d0c09;border:1px solid var(--line);position:relative;overflow:hidden}
-#pips i::after{content:"";position:absolute;left:0;top:0;bottom:0;width:calc(var(--f,0) * 100%);background:#6b4314}
-#pips i.full::after{background:repeating-linear-gradient(135deg,var(--me) 0 7px,#c77720 7px 14px)}
-#pips.no{animation:no .35s}
-@keyframes no{25%{transform:translateX(-8px)}75%{transform:translateX(8px)}}
-#pmsg{font-size:14px;line-height:1.2;margin-top:5px;text-align:center;color:var(--ink);white-space:nowrap}
+#rate{font-size:13px;color:var(--dim);text-align:center;margin-bottom:5px;white-space:nowrap}#rate b{color:var(--me);font-size:16px}
+#pct button{flex:1}
 .seg{display:flex;background:var(--panel);border:1px solid var(--line);border-radius:3px;padding:4px;pointer-events:auto;flex:none}
 .seg button{height:44px;min-width:58px;padding:0 10px;border-radius:2px;font-weight:700;font-size:19px;color:var(--dim)}
 .seg button[aria-pressed=true]{background:var(--ink);color:#1a170f}
@@ -56,7 +50,7 @@ h1,h2,h3,.go,.alt,.seg button,#names,#clock,#res,.lab,#lv button,.count{font-fam
 #cap.on{opacity:1}
 #cap b{display:inline-block;background:rgba(21,19,14,.94);border:1px solid var(--line);border-left:4px solid var(--warn);padding:8px 14px;font-size:15px;line-height:1.3;font-weight:600;text-wrap:balance}
 #card{position:absolute;left:12px;right:12px;background:#201e16 var(--grain);border:1px solid var(--line);border-top:5px solid var(--warn);padding:12px 14px 12px;box-shadow:0 10px 30px rgba(0,0,0,.6)}
-#card.top{top:calc(var(--st) + 64px)}#card.bottom{bottom:calc(max(var(--sb),8px) + 88px)}#card.mid{top:34%}
+#card.top{top:calc(var(--st) + 64px)}#card.bottom{bottom:calc(max(var(--sb),8px) + 92px)}#card.mid{top:34%}
 #card h3{font-size:24px;line-height:1.05;margin:0 0 5px}
 #card p{color:var(--ink);font-size:15px;line-height:1.4}
 #card .foot{display:flex;align-items:center;justify-content:space-between;margin-top:9px;gap:10px}
@@ -85,7 +79,6 @@ p{color:var(--dim);max-width:46ch}
 .alt{min-height:46px;border-radius:3px;background:var(--panel);border:1px solid var(--line);font-weight:700;font-size:19px;width:100%;padding:0 8px}
 .row{display:flex;gap:8px;margin-top:8px}
 .rule{margin:0 0 18px;border-left:4px solid var(--line);padding-left:12px}.rule h3{color:var(--warn)}
-video{width:100%;max-width:300px;background:#000;display:block;margin:0 auto 18px;aspect-ratio:9/19.5;border:1px solid var(--line)}
 #stats{display:grid;grid-template-columns:1fr auto auto;gap:6px 20px;margin:18px 0 24px;font-variant-numeric:tabular-nums}
 #stats b:nth-child(3n+2){color:var(--me)}#stats b:nth-child(3n){color:var(--foe)}#stats b{text-align:right}
 #stats span{color:var(--dim)}
@@ -104,27 +97,25 @@ video{width:100%;max-width:300px;background:#000;display:block;margin:0 auto 18p
  </div>
  <div id="cap" role="status"><b></b></div>
  <div id="card" hidden><h3 id="ct"></h3><p id="cp"></p><div class="foot"><span class="count" id="cn"></span><span class="do" id="cdo"></span><button id="calt"></button><button id="cnext">Next</button></div></div>
- <div id="ctl" hidden><div id="pool"><div id="pips"><i></i><i></i><i></i><i></i></div><div id="pmsg"></div></div></div>
+ <div id="ctl" hidden><div id="rate"></div><div class="seg" id="pct" role="group" aria-label="How many soldiers to send"></div></div>
 
  <div class="sheet" id="menu">
   <h1>Galgodown</h1>
-  <p class="lead">A battle for ground. Tap to set up camps, surround the enemy’s, and cover more of the field than they do.</p>
+  <p class="lead">A battle for ground. Spread out to grow your army, strike theirs, and don’t leave your own camps exposed.</p>
   <button class="go" id="train" style="margin-bottom:8px">Tutorial: learn by doing</button>
   <button class="alt" id="example" style="margin-bottom:14px">Watch an example game</button>
   <div class="lab">Opponent</div><div id="lv" role="group" aria-label="Opponent"></div>
   <div class="seg wide" id="sz" role="group" aria-label="Battle length" style="margin-bottom:10px"></div>
   <button class="go" id="play">Start battle</button>
-  <div class="row"><button class="alt" id="how">Rules and video</button></div>
+  <div class="row"><button class="alt" id="how">Rules</button></div>
  </div>
 
  <div class="sheet solid" id="rules" hidden>
   <h2 style="margin-bottom:16px">The rules</h2>
-  <div class="rule"><h3>1. Send squads</h3><p>Tap the field. A squad marches there and builds a camp, and the ground around it turns your colour. You hold up to four squads, and they come back over time.</p></div>
-  <div class="rule"><h3>2. Make camps bigger</h3><p>Tap your own camp. It grows to two stripes, then three. Bigger camps cover more and are harder to destroy.</p></div>
-  <div class="rule"><h3>3. Surround to destroy</h3><p>When the other side presses harder on a camp than its own side does, a red count starts. At zero the camp is destroyed. Building beside it, or making it bigger, can save it.</p></div>
-  <div class="rule"><h3>4. Win on ground</h3><p>When the clock hits zero, whoever covers more of the field wins.</p></div>
-  <h3 id="vh" style="margin-bottom:10px">A full match, sped up</h3>
-  <video id="vid" playsinline controls muted loop preload="metadata"></video>
+  <div class="rule"><h3>1. Ground grows soldiers</h3><p>Each camp owns the ground nearest to it, and grows as fast as that ground is big (shown as +/s). A camp holds up to 60.</p></div>
+  <div class="rule"><h3>2. Drag from your camps</h3><p>To empty ground: build a new camp (5 soldiers are used up digging in). To your own camp: reinforce. To a blue camp: attack. Sweep across several camps to send from all of them.</p></div>
+  <div class="rule"><h3>3. Capture by numbers</h3><p>Defenders are dug in, so you need half again as many: 16 takes a camp of 10. The label tells you before you let go. Squads that meet in the open fight one for one.</p></div>
+  <div class="rule"><h3>4. Win</h3><p>Hold the most ground when time runs out, or take every enemy camp.</p></div>
   <button class="go" id="rback">Back</button>
  </div>
 
@@ -143,6 +134,5 @@ video{width:100%;max-width:300px;background:#000;display:block;margin:0 auto 18p
 </div>
 <script>/*SIM*/</script>
 <script>/*UI*/</script>
-<script id="v64" type="text/plain">/*VIDEO*/</script>
 </body>
 </html>
