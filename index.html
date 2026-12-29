@@ -568,7 +568,7 @@ function watchGame() {
 }
 function narrate(m) {
   const from = G.camps.find(c => c.id === m.id), p = GG.forecast(G, m.o, [m.id], m.x, m.y, 1), who = NAME[m.o], them = NAME[3 - m.o], keep = Math.floor(from.n - m.count);
-  const cost = ` It keeps only ${keep} at home.`;
+  const cost = keep < 4 ? ' That leaves the camp it came from nearly empty and exposed.' : ` It keeps ${keep} at home.`;
   if (p.kind === 'build') return [`${who} builds a camp`, `${m.count} march out for new ground (+${Math.round(p.gain * 100)}%), so they will grow faster.${cost}`];
   if (p.kind === 'join') return [`${who} reinforces`, `${m.count} move across to hold that camp or strike from it.${cost}`];
   return [`${who} attacks`, `${m.count} march on a ${them.toLowerCase()} camp of ${Math.floor(p.to.camp.n)}.${cost}`];
