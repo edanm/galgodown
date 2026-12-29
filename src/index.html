@@ -3,14 +3,14 @@
 <head>
 <meta charset="utf-8">
 <title>Galgodown</title>
-<meta name="description" content="A fast real-time territory game: cut groups off, starve them of air, take the enemy's gate.">
+<meta name="description" content="A fast real-time territory game inspired by Go: take ground now or build influence for later.">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Galgodown">
 <meta name="theme-color" content="#12161f">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2312161f'/%3E%3Cpath d='M16 4v24' stroke='%23fff' stroke-width='2'/%3E%3Ccircle cx='16' cy='9' r='6' fill='%237c8cff'/%3E%3Ccircle cx='16' cy='23' r='6' fill='%23ffb02e'/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2312161f'/%3E%3Ccircle cx='12' cy='20' r='8' fill='%23ffb02e'/%3E%3Ccircle cx='22' cy='11' r='6' fill='%237c8cff'/%3E%3C/svg%3E">
 <style>
 :root{--bg:#12161f;--panel:#1c2230;--line:#323b50;--ink:#f1f3f8;--dim:#a3acc0;--me:#ffb02e;--foe:#7c8cff;--ice:#dff4ff;
  --st:env(safe-area-inset-top,0px);--sb:env(safe-area-inset-bottom,0px)}
@@ -32,11 +32,18 @@ button:focus-visible{outline:3px solid var(--ice);outline-offset:2px}
 #tm{left:0;background:var(--me)}#tf{right:0;background:var(--foe)}
 #clock{font-size:19px;font-weight:700;min-width:50px;text-align:right}
 #clock.low{color:var(--ice)}
-#ctl{position:absolute;left:0;right:0;bottom:0;padding:0 12px calc(max(var(--sb),8px) + 4px);display:flex;align-items:center;gap:12px;pointer-events:none}
+#ctl{position:absolute;left:0;right:0;bottom:0;padding:0 12px calc(max(var(--sb),8px) + 4px);pointer-events:none}
+#pool{display:flex;align-items:center;gap:10px;margin-bottom:6px;font-variant-numeric:tabular-nums}
+#pool b{font-size:20px;min-width:30px;color:var(--me)}
+#pool .m{flex:1;height:8px;border-radius:4px;background:#2a3245;overflow:hidden}
+#pool .m i{display:block;height:100%;background:var(--me)}
+#pool span{font-size:13px;color:var(--dim);min-width:58px;text-align:right}
 .seg{display:flex;background:var(--panel);border-radius:14px;padding:4px;pointer-events:auto;flex:none}
 .seg button{height:44px;min-width:58px;padding:0 10px;border-radius:10px;font-weight:700;color:var(--dim)}
 .seg button[aria-pressed=true]{background:var(--ink);color:#12161f}
-#tip{font-size:13px;line-height:1.3;color:var(--dim);flex:1}
+#pct button{flex:1;display:flex;align-items:center;justify-content:center;gap:6px}
+#pct button small{font-size:12px;font-weight:600;opacity:.75}
+#pct button.poor{opacity:.45}
 #cap{position:absolute;left:16px;right:16px;top:calc(var(--st) + 62px);text-align:center;pointer-events:none;opacity:0;transition:opacity .25s}
 #cap.on{opacity:1}
 #cap b{display:inline-block;background:rgba(18,22,31,.93);padding:9px 16px;border-radius:12px;font-size:16px;line-height:1.3;font-weight:650;text-wrap:balance}
@@ -79,13 +86,13 @@ video{width:100%;max-width:300px;border-radius:18px;background:#000;display:bloc
  </div>
  <div id="cap" role="status"><b></b></div>
  <div id="ctl" hidden>
-  <div class="seg" id="pct" role="group" aria-label="Share of soldiers to send"></div>
-  <div id="tip"></div>
+  <div id="pool"><b id="res"></b><div class="m"><i id="fill"></i></div><span id="inc"></span></div>
+  <div class="seg" id="pct" role="group" aria-label="Soldiers per stone"></div>
  </div>
 
  <div class="sheet" id="menu">
   <h1>Galgodown</h1>
-  <p class="lead">Take ground, cut groups off from air, and get through the enemy’s gate.</p>
+  <p class="lead">Claim ground now, or build strength for later. You can’t have both at once.</p>
   <div class="lab">Opponent</div><div id="lv" role="group" aria-label="Opponent"></div>
   <div class="lab">Board</div><div class="seg wide" id="sz" role="group" aria-label="Board size" style="margin-bottom:20px"></div>
   <button class="go" id="play">Play</button>
@@ -94,13 +101,17 @@ video{width:100%;max-width:300px;border-radius:18px;background:#000;display:bloc
 
  <div class="sheet solid" id="rules" hidden>
   <h2 style="margin-bottom:18px">How it works</h2>
-  <div class="rule"><svg viewBox="0 0 84 84"><path d="M22 60 60 24" stroke="#ffb02e" stroke-width="4"/><circle cx="22" cy="60" r="13" fill="#ffb02e"/><circle cx="60" cy="24" r="10" fill="#4a546d"/><g fill="#fff"><circle cx="38" cy="45" r="2.5"/><circle cx="43" cy="40" r="2.5"/><circle cx="42" cy="47" r="2.5"/><circle cx="47" cy="42" r="2.5"/></g></svg>
-   <div><h3>Send soldiers</h3><p>Your stars train soldiers. Drag from a star to any other to send a share of them along the lines. Once launched, they can’t be called back. Linked friendly stars defend each other, so tight shapes are tougher.</p></div></div>
-  <div class="rule"><svg viewBox="0 0 84 84"><path d="M42 42V14M42 42 16 58M42 42 68 58" stroke="#4a546d" stroke-width="3"/><circle cx="42" cy="14" r="8" fill="#ffb02e"/><circle cx="16" cy="58" r="8" fill="#ffb02e"/><circle cx="68" cy="58" r="8" fill="#ffb02e"/><circle cx="42" cy="42" r="11" fill="#7c8cff"/><circle cx="42" cy="42" r="16" fill="none" stroke="#dff4ff" stroke-width="3" stroke-dasharray="62 100"/></svg>
-   <div><h3>Every group needs air</h3><p>A linked group breathes if it touches an empty star or its own gate. Seal it off and it stops growing, loses its defence, and after five seconds the whole group is yours.</p></div></div>
-  <div class="rule"><svg viewBox="0 0 84 84"><path d="M42 24 16 46M42 24 42 62M42 24 68 46" stroke="#ffb02e" stroke-width="3"/><path d="M42 8 56 16v16l-14 8-14-8V16z" fill="#7c8cff" stroke="#fff" stroke-width="2.5"/><circle cx="16" cy="48" r="8" fill="#ffb02e"/><circle cx="42" cy="64" r="8" fill="#ffb02e"/><circle cx="68" cy="48" r="8" fill="#ffb02e"/></svg>
-   <div><h3>Take the gate</h3><p>Hold all three stars linked to the enemy gate and it opens. Capture it and you win on the spot. If time runs out, the larger territory wins, and empty stars only you surround count as yours.</p></div></div>
-  <div class="rule" style="display:block"><h3>Useful moves</h3><p>Tap stars to select several, or swipe across them from empty space. Double-tap to select a whole group. Then tap a target. Drag to a target and hold until the ring fills to give a standing order: that star keeps sending everything there. Any new order from it cancels the old one.</p></div>
+  <div class="rule"><svg viewBox="0 0 84 84"><circle cx="30" cy="54" r="26" fill="#ffb02e" opacity=".3"/><circle cx="30" cy="54" r="10" fill="#ffb02e"/><path d="M42 42 62 22" stroke="#fff" stroke-width="3" stroke-dasharray="3 5"/><circle cx="64" cy="20" r="6" fill="none" stroke="#ffb02e" stroke-width="3"/></svg>
+   <div><h3>Place stones anywhere</h3><p>Pick a size and touch the board. Soldiers fly from your nearest stone and settle there. A new stone takes three seconds to take root. The stone casts influence, and whoever has more of it owns the ground.</p></div></div>
+  <div class="rule"><svg viewBox="0 0 84 84"><path d="M0 84V36Q36 40 44 84z" fill="#ffb02e" opacity=".5"/><circle cx="14" cy="52" r="6" fill="#ffb02e"/><circle cx="28" cy="68" r="6" fill="#ffb02e"/><circle cx="56" cy="30" r="12" fill="#ffb02e"/><circle cx="56" cy="30" r="23" fill="none" stroke="#ffb02e" stroke-width="2" stroke-dasharray="4 4"/></svg>
+   <div><h3>Territory pays now</h3><p>Ground the enemy can’t reach is secure, and secure ground trains new soldiers. Corners and edges are cheapest to secure.</p></div></div>
+  <div class="rule"><svg viewBox="0 0 84 84"><circle cx="24" cy="22" r="9" fill="#ffb02e"/><circle cx="24" cy="62" r="9" fill="#ffb02e"/><circle cx="62" cy="42" r="8" fill="#7c8cff"/><path d="M30 28 50 39M30 57 50 46" stroke="#fff" stroke-width="3"/></svg>
+   <div><h3>Influence pays later</h3><p>Stones facing the open board secure little, but they are thick: attacks and defence near them hit harder. Drive enemy stones toward your wall.</p></div></div>
+  <div class="rule"><svg viewBox="0 0 84 84"><circle cx="42" cy="42" r="12" fill="none" stroke="#ffb02e" stroke-width="3" stroke-dasharray="5 4"/><g fill="#7c8cff"><circle cx="16" cy="24" r="9"/><circle cx="68" cy="26" r="9"/><circle cx="44" cy="72" r="9"/></g></svg>
+   <div><h3>Nothing dies, it sleeps</h3><p>A stone swamped by enemy influence falls asleep. It gives nothing, but the ground around it can’t be counted by the enemy. Reinforce it or weaken its neighbours and it wakes. Removing it costs them soldiers.</p></div></div>
+  <div class="rule"><svg viewBox="0 0 84 84"><path d="M42 16 68 42 42 68 16 42z" fill="none" stroke="#dff4ff" stroke-width="4"/><circle cx="42" cy="42" r="10" fill="#ffb02e"/><path d="M42 6a36 36 0 1 1-34 24" fill="none" stroke="#dff4ff" stroke-width="3"/></svg>
+   <div><h3>Fight for the vital points</h3><p>Each diamond you hold adds to your score and your income. Take one and it is sealed for ten seconds, so use that time to make a threat somewhere else.</p></div></div>
+  <div class="rule" style="display:block"><h3>Winning</h3><p>When time runs out, the bigger share of the board wins. A crushing lead ends the match early. Every swarm in flight is visible, so you have time to answer it, or to ignore it and play somewhere bigger.</p></div>
   <h3 id="vh" style="margin-bottom:10px">A full match, sped up</h3>
   <video id="vid" playsinline controls muted loop preload="metadata"></video>
   <button class="go" id="rback">Back</button>

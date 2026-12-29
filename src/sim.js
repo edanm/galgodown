@@ -1,25 +1,14 @@
-// Galgodown rules + AI. No DOM in here, so matches can be run headless (see tools/tune.mjs).
+// Galgodown rules + AI. No DOM in here, so matches can be run headless (see tools/tune.cjs).
+// Three ideas from Go: territory pays now, influence (thickness) pays later, and a stone that
+// looks dead is only asleep until somebody settles it.
 const GG = (() => {
-  const W = 100, H = 158, SPEED = 18, AIR = 5;
-  // Star kinds: growth per second, soldier cap, garrison while neutral, draw radius, territory value for the AI
-  const KIND = [
-    { grow: 0.45, cap: 16, hold: 3, r: 4.0, val: 6 },
-    { grow: 0.7, cap: 26, hold: 7, r: 5.0, val: 9 },
-    { grow: 1.0, cap: 40, hold: 13, r: 6.1, val: 13 },
-    { grow: 1.3, cap: 60, hold: 20, r: 6.6, val: 90 }, // gate
-  ];
-  const SIZES = {
-    skirmish: { n: 14, time: 150 },
-    battle: { n: 22, time: 240 },
-    war: { n: 32, time: 330 },
-  };
-  const LEVELS = [
-    { name: 'Cadet',       period: 3.6, acts: 1, noise: 0.9,  breath: 0,   defend: 0, reserve: 0.1, stagger: 0, logi: 0.25, crit: 0, over: 1.7 },
-    { name: 'Soldier',     period: 2.5, acts: 1, noise: 0.5,  breath: 0.3, defend: 1, reserve: 0.2, stagger: 0, logi: 0.5,  crit: 0, over: 1.4 },
-    { name: 'Toon Leader', period: 1.9, acts: 1, noise: 0.3, breath: 0.7, defend: 1, reserve: 0.3, stagger: 0, logi: 0.8,  crit: 0.3, over: 1.2 },
-    { name: 'Commander',   period: 1.4, acts: 2, noise: 0.15, breath: 0.85, defend: 1, reserve: 0.4, stagger: 0, logi: 1,   crit: 0.7, over: 1.1, look: 0 },
-    { name: 'Strategos',   period: 0.4, acts: 2, noise: 0.03, breath: 0.95, defend: 1, reserve: 0.9, stagger: 1, logi: 1,  crit: 1, over: 1.05, look: 1 },
-  ];
+  const W = 100, H = 150, CELL = 2.5, SPEED = 30, MERGE = 6.5, ROOT = 3, MAXN = 60, TH = 0.55, EDGE = 1.15;
+  const T = { base: 1.1, land: 4.5, pointIncome: 0.3, pointScore: 0.03, seal: 10, thick: 0.13, cap: 60, start: 24, mercy: 0.38 };
+  const SIZES = { skirmish: { time: 90, points: 1 }, battle: { time: 180, points: 3 }, war: { time: 300, points: 5 } };
+  const radius = n => 8 + 2.2 * Math.sqrt(n);
+  const force = n => Math.sqrt(n);
+  // influence of one stone at a distance
+  const fall = (s, x, y) => { const R = radius(s.n), d2 = (s.x - x) ** 2 + (s.y - y) ** 2; return d2 >= R * R ? 0 : force(s.n) * (1 - d2 / (R * R)); };
 
   function rng(seed) {
     let a = seed >>> 0;
@@ -30,346 +19,297 @@ const GG = (() => {
       return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
     };
   }
-  const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+  const clampX = x => Math.max(3, Math.min(W - 3, x)), clampY = y => Math.max(3, Math.min(H - 3, y));
 
-  function mkStar(x, y, k) {
-    return { x, y, k, gate: k === 3, owner: 0, n: Math.round(KIND[k].hold * (k === 3 ? 1 : T.hold)), adj: [], air: AIR, order: -1, orderT: 0, flash: 0 };
-  }
-  // Gabriel graph: link two stars when no third star sits inside the circle between them.
-  // Always connected and never has crossing links.
-  function link(stars) {
-    for (let i = 0; i < stars.length; i++) for (let j = i + 1; j < stars.length; j++) {
-      const a = stars[i], b = stars[j], m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, r = dist(a, b) / 2;
-      if (!stars.some((c, k) => k !== i && k !== j && dist(c, m) < r - 1e-6)) { a.adj.push(j); b.adj.push(i); }
+  function newStone(G, owner, x, y, n, root = 0) { return { id: G.nid++, owner, x, y, n, root, dorm: false, flash: 0 }; }
+  // Boards have 180-degree symmetry: same homes and same vital points for both sides.
+  function newGame(o = {}) {
+    const seed = o.seed ?? (Math.random() * 1e9) | 0, R = rng(seed), size = SIZES[o.size || 'battle'];
+    const G = { stones: [], swarms: [], points: [], res: [0, T.start, T.start], t: 0, limit: o.limit ?? size.time, over: 0, why: '', ev: [], seed, nid: 1, lead: 0, dirty: 0, passive: !!o.passive,
+      fa: null, fb: null, sc: null };
+    if (o.stones) o.stones.forEach(([owner, x, y, n]) => G.stones.push(newStone(G, owner, x, y, n)));
+    else {
+      const hx = 22 + R() * 56, hy = H - 16 - R() * 8;
+      G.stones.push(newStone(G, 1, hx, hy, 20), newStone(G, 2, W - hx, H - hy, 20));
     }
-  }
-  function hops(stars, from) {
-    const d = stars.map(() => Infinity); d[from] = 0; const q = [from];
-    for (let i = 0; i < q.length; i++) for (const j of stars[q[i]].adj) if (d[j] === Infinity) { d[j] = d[q[i]] + 1; q.push(j); }
-    return d;
-  }
-  // Boards have 180-degree symmetry, so both sides get exactly the same position.
-  function makeBoard(size, seed) {
-    const R = rng(seed), { n } = SIZES[size];
-    let best = null;
-    for (let tries = 0; tries < 400; tries++) {
-      const gx = 32 + R() * 36, s = [mkStar(gx, H - 11, 3), mkStar(W - gx, 11, 3)];
-      while (s.length < n) {
-        let top = null, td = -1;
-        for (let c = 0; c < 14; c++) {
-          const p = { x: 7 + R() * (W - 14), y: 9 + R() * (H - 18) }, q = { x: W - p.x, y: H - p.y };
-          let d = dist(p, q); for (const o of s) d = Math.min(d, dist(o, p), dist(o, q));
-          if (d > td) { td = d; top = p; }
-        }
-        const r = R(), k = r < 0.36 ? 0 : r < 0.78 ? 1 : 2;
-        s.push(mkStar(top.x, top.y, k), mkStar(W - top.x, H - top.y, k));
+    const pt = (x, y) => G.points.push({ x, y, owner: 0, seal: 0 });
+    if (o.points) o.points.forEach(p => pt(...p));
+    else {
+      if (size.points % 2) pt(W / 2, H / 2);
+      const pairs = size.points >> 1;
+      for (let i = 0; i < pairs; i++) {
+        const x = i ? 20 + R() * 60 : 12 + R() * 16, y = i ? 38 + R() * 14 : H / 2 - 12 + R() * 24;
+        pt(x, y); pt(W - x, H - y);
       }
-      link(s);
-      let min = Infinity;
-      for (let i = 0; i < s.length; i++) for (let j = i + 1; j < s.length; j++) min = Math.min(min, dist(s[i], s[j]));
-      const h = hops(s, 0)[1], bad = s.some(a => a.adj.length < 2 || a.adj.length > 5);
-      const g = s[0].adj.length;
-      if (min < (n > 28 ? 14 : 16) || bad || g !== 3 || h < (n < 16 ? 3 : 4)) { if (!best) best = s; continue; }
-      best = s; break;
+      if (size.points === 1) G.points[0].seal = 0;
     }
+    for (let i = 0; i < 20; i++) sleepCheck(G); // hand-made positions may start with sleepers
+    G.ev.length = 0; refresh(G);
+    return G;
+  }
+
+  // ---- fields
+  function fields(stones, cell) {
+    const cw = Math.round(W / cell), ch = Math.round(H / cell), f = [null, new Float32Array(cw * ch), new Float32Array(cw * ch)];
+    for (const s of stones) if (!s.dorm && !s.root) addField(f[s.owner], s, cell, 1);
+    return f;
+  }
+  function addField(arr, s, cell, sign) {
+    const cw = Math.round(W / cell), ch = Math.round(H / cell), R = radius(s.n);
+    const x0 = Math.max(0, (s.x - R) / cell | 0), x1 = Math.min(cw - 1, (s.x + R) / cell | 0);
+    const y0 = Math.max(0, (s.y - R) / cell | 0), y1 = Math.min(ch - 1, (s.y + R) / cell | 0);
+    for (let j = y0; j <= y1; j++) for (let i = x0; i <= x1; i++) arr[j * cw + i] += sign * fall(s, (i + 0.5) * cell, (j + 0.5) * cell);
+  }
+  const cellOwner = (a, b) => a > TH && a > b * EDGE ? 1 : b > TH && b > a * EDGE ? 2 : 0;
+  // Area share held by each side, how much of it is secure (no enemy reach), and vital points.
+  function measure(G) {
+    const [, a, b] = fields(G.stones, CELL), cw = W / CELL, own = [0, 0, 0], sec = [0, 0, 0], map = new Uint8Array(a.length);
+    const asleep = G.stones.filter(s => s.dorm);
+    for (let k = 0; k < a.length; k++) {
+      let o = cellOwner(a[k], b[k]); if (!o) continue;
+      const x = (k % cw + 0.5) * CELL, y = ((k / cw | 0) + 0.5) * CELL;
+      // ground around a sleeping enemy stone is still unsettled
+      if (asleep.some(s => s.owner !== o && (s.x - x) ** 2 + (s.y - y) ** 2 < 56)) continue;
+      const safe = (o === 1 ? b[k] : a[k]) < 0.25;
+      map[k] = o + (safe ? 2 : 0); own[o]++; if (safe) sec[o]++;
+    }
+    const N = a.length, p = [0, 0, 0];
+    for (const o of [1, 2]) p[o] = own[o] / N + T.pointScore * G.points.filter(q => q.owner === o).length;
+    return { p, area: [0, own[1] / N, own[2] / N], secure: [0, sec[1] / N, sec[2] / N], map, a, b };
+  }
+  function refresh(G) { G.sc = measure(G); G.dirty = 0; }
+  const income = (G, o) => G.passive && o === 2 ? 0 : T.base + T.land * G.sc.secure[o] + T.pointIncome * G.points.filter(q => q.owner === o).length;
+
+  // Friendly influence from *other* stones at a point: thickness. It helps both attack and defence.
+  function thickness(stones, o, x, y, skip) {
+    let v = 0; for (const s of stones) if (s.owner === o && s !== skip && !s.dorm && !s.root) v += fall(s, x, y);
+    return v;
+  }
+  const boost = t => 1 + T.thick * Math.min(5, t);
+  const sealedPoint = (G, x, y) => G.points.find(p => p.seal > 0 && (p.x - x) ** 2 + (p.y - y) ** 2 < 100);
+  function stoneAt(stones, x, y, r = MERGE) {
+    let best = null, bd = r * r;
+    for (const s of stones) { const d = (s.x - x) ** 2 + (s.y - y) ** 2; if (d < bd) { bd = d; best = s; } }
     return best;
   }
-  function newGame(o) {
-    const seed = o.seed ?? (Math.random() * 1e9) | 0;
-    const stars = o.stars || makeBoard(o.size || 'battle', seed);
-    if (!o.stars) { stars[0].owner = 1; stars[1].owner = 2; }
-    return { stars, squads: [], t: 0, limit: o.limit ?? SIZES[o.size || 'battle'].time, over: 0, why: '', ev: [], seed, sudden: false, sid: 0, passive: !!o.passive };
+  // What would happen if n soldiers of side o landed here. Used by play, preview and AI alike.
+  function outcome(G, stones, o, x, y, n) {
+    const s = stoneAt(stones, x, y);
+    if (!s) return { kind: 'new' };
+    if (s.owner === o) return { kind: 'feed', s };
+    const att = boost(thickness(stones, o, s.x, s.y)), def = boost(thickness(stones, s.owner, s.x, s.y, s)), dmg = n * att / def;
+    return { kind: 'attack', s, att, def, dmg, wins: dmg > s.n, left: Math.min(MAXN, (dmg - s.n) * def / att), need: Math.floor(s.n * def / att) + 1 };
+  }
+  function resolve(G, o, x, y, n, quiet) {
+    const r = outcome(G, G.stones, o, x, y, n), ev = e => { if (!quiet) G.ev.push(e); };
+    if (r.kind !== 'new' && sealedPoint(G, r.s.x, r.s.y) && r.kind === 'attack') { G.res[o] = Math.min(T.cap, G.res[o] + n); ev({ e: 'bounce', me: o, x, y }); return r; }
+    if (r.kind === 'new') { G.stones.push(newStone(G, o, x, y, n, ROOT)); ev({ e: 'land', me: o, x, y, n }); }
+    else if (r.kind === 'feed') { r.s.n = Math.min(MAXN, r.s.n + n); ev({ e: 'feed', me: o, x: r.s.x, y: r.s.y, n }); }
+    else if (r.wins) {
+      ev({ e: 'take', me: o, was: r.s.owner, x: r.s.x, y: r.s.y, n: Math.ceil(r.s.n) });
+      r.s.owner = o; r.s.n = Math.max(1, r.left); r.s.root = 1.2; r.s.dorm = false; r.s.flash = 1;
+    } else { const k = r.dmg * r.def / r.att; r.s.n = Math.max(0.6, r.s.n - r.dmg); ev({ e: 'hit', me: o, x: r.s.x, y: r.s.y, n: k }); }
+    G.dirty = 1; return r;
   }
 
-  // ---- Groups and air. A group is a set of linked same-colour stars. It has air while it
-  // touches a neutral star or contains its own gate.
-  function groups(stars, owner) {
-    const g = new Array(stars.length).fill(-1), list = [];
-    for (let i = 0; i < stars.length; i++) {
-      if (!owner[i] || g[i] >= 0) continue;
-      const G = { owner: owner[i], ids: [i], air: false, libs: new Set() }; g[i] = list.length;
-      for (let q = 0; q < G.ids.length; q++) {
-        const s = stars[G.ids[q]];
-        if (s.gate && (G.ids[q] === 0 ? 1 : 2) === G.owner) G.air = true;
-        for (const j of s.adj) {
-          if (owner[j] === 0) { G.air = true; G.libs.add(j); }
-          else if (owner[j] === G.owner && g[j] < 0) { g[j] = list.length; G.ids.push(j); }
-        }
-      }
-      list.push(G);
-    }
-    return { g, list };
+  function source(G, o, x, y) {
+    let best = null, bd = Infinity;
+    for (const s of G.stones) if (s.owner === o && !s.dorm) { const d = Math.hypot(s.x - x, s.y - y); if (d < bd) { bd = d; best = s; } }
+    return best || { x: W / 2, y: o === 1 ? H : 0 };
   }
-  // Shape: every linked friendly star adds to a star's defence, unless its group is out of air.
-  const T = { shape: 0.35, gateGrow: 1.8, hold: 1.4, grow: 0.8 };
-  function toughness(G, id) {
-    const s = G.stars[id]; if (!s.owner || s.air < AIR - 0.3) return 1;
-    let k = 0; for (const j of s.adj) if (G.stars[j].owner === s.owner) k++;
-    return 1 + T.shape * Math.min(4, k);
-  }
-  const owners = G => G.stars.map(s => s.owner);
-
-  // Go-style territory: stars you hold plus empty regions that only you border.
-  function score(G) {
-    const s = G.stars, out = [0, 0, 0], terr = s.map(a => a.owner), seen = new Set();
-    s.forEach(a => { if (a.owner) out[a.owner]++; });
-    for (let i = 0; i < s.length; i++) {
-      if (s[i].owner || seen.has(i)) continue;
-      const reg = [i]; seen.add(i); let b = 0;
-      for (let q = 0; q < reg.length; q++) for (const j of s[reg[q]].adj) {
-        if (s[j].owner) b |= s[j].owner; else if (!seen.has(j)) { seen.add(j); reg.push(j); }
-      }
-      if (b === 1 || b === 2) { out[b] += reg.length; reg.forEach(r => terr[r] = b); }
-    }
-    return { p: out, terr };
-  }
-
-  // Shortest route that prefers friendly stars. A squad stops at the first star it does not own.
-  function route(G, from, to, me, strict) {
-    const s = G.stars, d = s.map(() => Infinity), prev = s.map(() => -1), done = new Set(); d[from] = 0;
-    for (;;) {
-      let u = -1; for (let i = 0; i < s.length; i++) if (!done.has(i) && d[i] < Infinity && (u < 0 || d[i] < d[u])) u = i;
-      if (u < 0 || u === to) break;
-      done.add(u);
-      if (u !== from && s[u].owner !== me && strict) continue;
-      const pen = u !== from && s[u].owner !== me ? 200 : 0;
-      for (const v of s[u].adj) { const c = d[u] + dist(s[u], s[v]) + pen; if (c < d[v]) { d[v] = c; prev[v] = u; } }
-    }
-    if (d[to] === Infinity) return null;
-    const p = [to]; while (p[0] !== from) p.unshift(prev[p[0]]);
-    return p;
-  }
-  // Distance from one star to every star reachable through friendly territory.
-  function reach(G, from, me) {
-    const s = G.stars, d = new Array(s.length).fill(Infinity), done = new Array(s.length).fill(false); d[from] = 0;
-    for (;;) {
-      let u = -1; for (let i = 0; i < s.length; i++) if (!done[i] && d[i] < Infinity && (u < 0 || d[i] < d[u])) u = i;
-      if (u < 0) return d;
-      done[u] = true; if (s[u].owner !== me) continue;
-      for (const v of s[u].adj) { const c = d[u] + dist(s[u], s[v]); if (c < d[v]) d[v] = c; }
-    }
-  }
-  function pathLen(G, p) { let l = 0; for (let i = 1; i < p.length; i++) l += dist(G.stars[p[i - 1]], G.stars[p[i]]); return l; }
-
-  // Battle Room rule: a gate only opens once the attacker holds every star linked to it.
-  function gateOpen(G, id, me, own) {
-    return G.stars[id].adj.every(j => (own ? own[j] : G.stars[j].owner) === me);
-  }
-
-  function send(G, me, from, to, amt) {
-    const s = G.stars[from];
-    if (G.over || from === to || s.owner !== me) return false;
-    if (G.stars[to].gate && G.stars[to].owner !== me && !gateOpen(G, to, me)) return false;
-    amt = Math.min(Math.floor(amt), Math.floor(s.n)); if (amt < 1) return false;
-    const p = route(G, from, to, me); if (!p) return false;
-    s.n -= amt;
-    G.squads.push({ id: G.sid++, owner: me, n: amt, path: p, i: 0, d: 0, len: dist(s, G.stars[p[1]]) });
-    G.ev.push({ e: 'send', me, from, n: amt });
+  function place(G, o, x, y, n) {
+    x = clampX(x); y = clampY(y); n = Math.floor(n);
+    if (G.over || n < 1 || G.res[o] < n) return false;
+    const s = stoneAt(G.stones, x, y);
+    if (s && s.owner !== o && sealedPoint(G, s.x, s.y)) return false;
+    if (s) { x = s.x; y = s.y; }
+    const from = source(G, o, x, y), dur = Math.max(0.35, Math.hypot(from.x - x, from.y - y) / SPEED);
+    G.res[o] -= n;
+    G.swarms.push({ id: G.nid++, owner: o, x0: from.x, y0: from.y, tx: x, ty: y, n, t: 0, dur });
+    G.ev.push({ e: 'send', me: o, n, x, y });
     return true;
   }
 
+  // A stone sleeps while enemy influence on it outweighs friendly influence (its own included).
+  function sleepCheck(G) {
+    let pick = null, worst = 0;
+    for (const s of G.stones) {
+      if (s.root) continue;
+      const own = thickness(G.stones, s.owner, s.x, s.y, s) + force(s.n), foe = thickness(G.stones, 3 - s.owner, s.x, s.y);
+      const v = s.dorm ? own - foe * 1.02 : foe - own * 1.08;
+      if (v > worst) { worst = v; pick = s; }
+    }
+    if (!pick) return;
+    pick.dorm = !pick.dorm; pick.flash = 1; G.dirty = 1;
+    G.ev.push({ e: pick.dorm ? 'sleep' : 'wake', me: pick.owner, x: pick.x, y: pick.y });
+  }
+  function pointCheck(G) {
+    for (const p of G.points) {
+      if (p.seal > 0) continue;
+      const on = G.stones.filter(s => !s.dorm && !s.root && (s.x - p.x) ** 2 + (s.y - p.y) ** 2 < 56);
+      if (on.some(s => s.owner === p.owner)) continue;
+      const o = on.length ? on[0].owner : 0;
+      if (o !== p.owner) { p.owner = o; if (o) p.seal = T.seal; G.dirty = 1; G.ev.push({ e: 'point', me: o, x: p.x, y: p.y }); }
+    }
+  }
+
+  let beat = 0;
   function step(G, dt) {
     if (G.over) return;
-    const S = G.stars; G.t += dt;
-    const gr = groups(S, owners(G));
-    // growth (none while out of air) and standing orders
-    for (let i = 0; i < S.length; i++) {
-      const s = S[i]; if (!s.owner) continue;
-      const K = KIND[s.k], ok = gr.list[gr.g[i]].air;
-      if (ok && s.n < K.cap && !(G.passive && s.owner === 2)) s.n = Math.min(K.cap, s.n + (s.gate ? T.gateGrow : K.grow * T.grow) * dt);
-      if (s.order >= 0 && (s.orderT -= dt) <= 0) {
-        s.orderT = 1; if (s.n >= 5) send(G, s.owner, i, s.order, s.n - 1);
-      }
-    }
-    for (const q of G.squads) q.d += SPEED * dt;
-    // squads meeting head-on trade one for one
-    for (const a of G.squads) for (const b of G.squads) {
-      if (a.owner !== 1 || b.owner !== 2 || a.n <= 0 || b.n <= 0) continue;
-      if (a.path[a.i] === b.path[b.i + 1] && a.path[a.i + 1] === b.path[b.i] && a.d + b.d >= a.len) {
-        const k = Math.min(a.n, b.n); a.n -= k; b.n -= k;
-        const u = S[a.path[a.i]], v = S[a.path[a.i + 1]], f = Math.min(1, a.d / a.len);
-        G.ev.push({ e: 'clash', x: u.x + (v.x - u.x) * f, y: u.y + (v.y - u.y) * f, n: k });
-      }
-    }
-    for (const q of G.squads) {
-      if (q.n <= 0 || q.d < q.len) continue;
-      const id = q.path[++q.i], s = S[id];
-      if (s.owner === q.owner) {
-        if (q.i < q.path.length - 1) { q.d -= q.len; q.len = dist(s, S[q.path[q.i + 1]]); }
-        else { s.n += q.n; q.n = 0; }
-        continue;
-      }
-      const tough = toughness(G, id), hit = q.n / tough, k = Math.min(q.n, Math.ceil(s.n));
-      if (s.gate && !gateOpen(G, id, q.owner)) { // slammed shut while the squad was in flight
-        s.n = Math.max(1, s.n - hit); G.ev.push({ e: 'hit', id, me: q.owner, n: k }); q.n = 0; continue;
-      }
-      if (hit > s.n) {
-        const was = s.owner; s.n = (hit - s.n) * tough; s.owner = q.owner; s.order = -1; s.air = AIR; s.flash = 1;
-        G.ev.push({ e: 'take', id, me: q.owner, was, n: k });
-        if (s.gate) { q.n = 0; G.squads = G.squads.filter(z => z.n > 0 && z.i < z.path.length - 1); G.over = q.owner; G.why = 'gate'; G.ev.push({ e: 'over' }); return; }
-      } else { s.n -= hit; G.ev.push({ e: 'hit', id, me: q.owner, n: k }); }
-      q.n = 0;
-    }
-    G.squads = G.squads.filter(q => q.n > 0);
-    // air: groups without it count down together, then the whole group is captured
-    const g2 = groups(S, owners(G)); let dead = null;
-    for (const g of g2.list) {
-      const m = Math.min(...g.ids.map(i => S[i].air));
-      if (g.air) { for (const i of g.ids) S[i].air = Math.min(AIR, S[i].air + dt * 5); }
-      else {
-        if (m >= AIR - 1e-9) G.ev.push({ e: 'choke', me: 3 - g.owner, ids: g.ids });
-        for (const i of g.ids) S[i].air = m - dt;
-        if (m - dt <= 0 && (!dead || m < dead.m)) dead = { g, m };
-      }
-    }
-    if (dead) {
-      const to = 3 - dead.g.owner;
-      for (const i of dead.g.ids) { const s = S[i]; s.owner = to; s.n = Math.max(2, Math.floor(s.n / 3)); s.air = AIR; s.order = -1; s.flash = 1; }
-      G.ev.push({ e: 'capture', me: to, ids: dead.g.ids });
-    }
-    if (G.limit && G.t >= G.limit) {
-      const p = score(G).p;
-      if (p[1] !== p[2]) { G.over = p[1] > p[2] ? 1 : 2; G.why = 'time'; G.ev.push({ e: 'over' }); }
-      else if (!G.sudden) { G.sudden = true; G.ev.push({ e: 'sudden' }); }
-      else if (G.t > G.limit + 30) { // still level after sudden death: larger army takes it
-        const m = [0, 0, 0]; S.forEach(s => m[s.owner] += s.n); G.squads.forEach(q => m[q.owner] += q.n);
-        if (Math.abs(m[1] - m[2]) > 0.5) { G.over = m[1] > m[2] ? 1 : 2; G.why = 'army'; G.ev.push({ e: 'over' }); }
+    G.t += dt;
+    for (const o of [1, 2]) G.res[o] = Math.min(T.cap, G.res[o] + income(G, o) * dt);
+    for (const p of G.points) p.seal = Math.max(0, p.seal - dt);
+    for (const s of G.stones) if (s.root) { s.root = Math.max(0, s.root - dt); if (!s.root) G.dirty = 1; }
+    for (const q of G.swarms) q.t += dt;
+    const due = G.swarms.filter(q => q.t >= q.dur);
+    if (due.length) { G.swarms = G.swarms.filter(q => q.t < q.dur); for (const q of due) resolve(G, q.owner, q.tx, q.ty, q.n); }
+    G.beat = (G.beat || 0) + dt;
+    if (G.beat >= 0.1) {
+      G.beat = 0; sleepCheck(G); pointCheck(G);
+      if (G.dirty) refresh(G);
+      if (G.limit) {
+        const d = G.sc.p[1] - G.sc.p[2];
+        // a lead too big to come back from ends the game early
+        G.lead = G.t > G.limit * 0.5 && Math.abs(d) > T.mercy ? G.lead + 0.1 : 0;
+        if (G.lead > 10) { G.over = d > 0 ? 1 : 2; G.why = 'mercy'; G.ev.push({ e: 'over' }); }
+        else if (G.t >= G.limit) {
+          if (Math.abs(d) > 0.004) { G.over = d > 0 ? 1 : 2; G.why = 'time'; }
+          else {
+            const m = [0, G.res[1], G.res[2]]; G.stones.forEach(s => m[s.owner] += s.n);
+            if (G.t > G.limit + 20 || Math.abs(m[1] - m[2]) > 4) { G.over = m[1] >= m[2] ? 1 : 2; G.why = 'army'; }
+          }
+          if (G.over) G.ev.push({ e: 'over' });
+        }
       }
     }
   }
 
-  // ---- AI. Plays by the same rules as the player: same growth, same speed, no hidden bonus.
-  // Levels differ in reaction time, noise, and how well they read air, cuts and timing.
-  function value(G, own, me, L) {
-    const S = G.stars, gr = groups(S, own); let v = 0;
-    for (const o of [1, 2]) { // corners of a gate matter more the more of them are held
-      const c = S[o - 1].gate ? S[o - 1].adj.filter(j => own[j] === 3 - o).length : 0;
-      v += (o === me ? -1 : 1) * [0, 4, 11, 32][Math.min(3, c)];
-    }
-    for (const g of gr.list) {
-      const sg = g.owner === me ? 1 : -1; let sum = 0;
-      for (const i of g.ids) sum += KIND[S[i].k].val;
-      const hasGate = g.ids.includes(g.owner === 1 ? 0 : 1);
-      v += sg * sum * (g.air ? 1 : 1 - 2 * L.breath);
-      if (!hasGate && g.air && L.breath) v -= sg * sum * L.breath * 0.5 / g.libs.size;
-    }
-    return v;
+  // ---- AI. Same income, same speed, no hidden bonus. Levels differ in how often they act,
+  // how noisy their judgement is, and how much of the board they understand.
+  const LEVELS = [
+    { name: 'Cadet',       period: 4.6, noise: 0.9,  inf: 0,    attack: 0.3, defend: 0, safety: 0,   reply: 0, sizes: [5, 12], floor: 4 },
+    { name: 'Soldier',     period: 3.2, noise: 0.55, inf: 0.1,  attack: 0.7, defend: 0, safety: 0.2, reply: 0, sizes: [5, 12], floor: 6 },
+    { name: 'Toon Leader', period: 2.6, noise: 0.5,  inf: 0.2,  attack: 0.9, defend: 0, safety: 0.4, reply: 0,   sizes: [5, 12],     floor: 8 },
+    { name: 'Commander',   period: 1.5, noise: 0.18, inf: 0.3,  attack: 1,   defend: 1, safety: 1,   reply: 0,   sizes: [9, 16],     floor: 40 },
+    { name: 'Strategos',   period: 0.9, noise: 0.08, inf: 0.3,  attack: 1,   defend: 1, safety: 1.2, reply: 0.5, sizes: [5, 9, 16],  floor: 20 },
+  ];
+  const AC = 5, ACW = W / AC, ACH = H / AC, sat = v => v / (v + 2.5);
+  function makeAI(me, level, seed) { return { me, L: { ...LEVELS[level] }, R: rng(seed ^ (me * 7919)), next: 0.4 + me * 0.13 }; }
+
+  // A position as the AI sees it: judge any single placement for one side.
+  function reader(G, V, me, L) {
+    const foe = 3 - me, f = fields(V.stones, AC), fm = f[me], fo = f[foe], early = G.limit ? Math.max(0, 1 - G.t / G.limit) : 1;
+    // worth of one cell: owned ground, ground nobody can contest, and reach into open space
+    const cellV = (a, b) => {
+      let v = 0;
+      if (a > TH && a > b * EDGE) v = b < 0.25 ? 1 + 0.9 * early : 1; else if (b > TH && b > a * EDGE) v = a < 0.25 ? -1 - 0.9 * early : -1;
+      return v + L.inf * (0.35 + early) * 1.1 * (sat(a) - sat(b));
+    };
+    const pointV = stones => {
+      let v = 0;
+      for (const p of G.points) {
+        let o = 0;
+        for (const s of stones) if (!s.dorm && (s.x - p.x) ** 2 + (s.y - p.y) ** 2 < 56) { o = s.owner; if (o === p.owner) break; }
+        v += (o === me ? 1 : o === foe ? -1 : 0) * 30;
+      }
+      return v;
+    };
+    const basePoints = pointV(V.stones), changed = new Map(); // cell -> [a, b] while trying a move
+    const poke = (s, sign) => {
+      const Rr = radius(s.n), x0 = Math.max(0, (s.x - Rr) / AC | 0), x1 = Math.min(ACW - 1, (s.x + Rr) / AC | 0), y0 = Math.max(0, (s.y - Rr) / AC | 0), y1 = Math.min(ACH - 1, (s.y + Rr) / AC | 0);
+      for (let j = y0; j <= y1; j++) for (let i = x0; i <= x1; i++) {
+        const w = fall(s, (i + 0.5) * AC, (j + 0.5) * AC); if (!w) continue;
+        const k = j * ACW + i; let c = changed.get(k); if (!c) changed.set(k, c = [fm[k], fo[k]]);
+        c[s.owner === me ? 0 : 1] += sign * w;
+      }
+    };
+    return function score(x, y, n) {
+      const out = outcome(G, V.stones, me, x, y, n);
+      if (out.kind === 'attack' && (!L.attack || sealedPoint(G, out.s.x, out.s.y))) return null;
+      let stones = V.stones.slice(), mine, old = null, bonus = 0;
+      if (out.kind === 'new') { mine = { owner: me, x, y, n, dorm: false }; stones.push(mine); }
+      else {
+        old = out.s; const i = stones.indexOf(old);
+        if (out.kind === 'feed') mine = { ...old, n: Math.min(MAXN, old.n + n), dorm: false };
+        else if (out.wins) mine = { ...old, owner: me, n: Math.max(1, out.left), dorm: false };
+        else mine = { ...old, n: Math.max(0.6, old.n - out.dmg) };
+        stones[i] = mine;
+        if (out.kind === 'attack') bonus += (out.wins ? old.n + 6 : out.dmg * 0.6) * L.attack * 0.9;
+      }
+      changed.clear();
+      if (old && !old.dorm) poke(old, -1);
+      // will it (and its neighbours) be awake afterwards?
+      const awake = s => thickness(stones, s.owner, s.x, s.y, s) + force(s.n) >= thickness(stones, 3 - s.owner, s.x, s.y) * 1.05;
+      if (mine.owner === me || !mine.dorm) mine.dorm = !awake(mine);
+      if (!mine.dorm) poke(mine, 1);
+      const reach = radius(mine.n) + 6;
+      for (let i = 0; i < stones.length; i++) {
+        const s = stones[i];
+        if (s === mine || Math.abs(s.x - x) > reach || Math.abs(s.y - y) > reach) continue;
+        const up = awake(s);
+        if (up === !s.dorm) continue;
+        const t = { ...s, dorm: !up }; stones[i] = t; poke(s, up ? 1 : -1);
+        bonus += (s.owner === me ? 1 : -1) * (up ? 1 : -1) * Math.min(20, s.n) * 0.5;
+      }
+      let gain = 0; for (const [k, c] of changed) gain += cellV(c[0], c[1]) - cellV(fm[k], fo[k]);
+      gain += pointV(stones) - basePoints + bonus;
+      // could the opponent simply take it straight back?
+      if (L.safety && mine.owner === me) {
+        const def = boost(thickness(stones, me, mine.x, mine.y, mine)), att = boost(thickness(stones, foe, mine.x, mine.y));
+        const need = mine.n * def / att, strike = G.res[foe] * 0.8;
+        const near = stones.some(s => s.owner === foe && !s.dorm && (s.x - mine.x) ** 2 + (s.y - mine.y) ** 2 < 900);
+        if (near && strike > need) gain -= L.safety * (10 + mine.n * 0.6) * Math.min(1, (strike - need) / 12);
+      }
+      return { gain, out, mine, stones };
+    };
   }
-  // What a star will look like once squads already in flight have landed.
-  function forecast(G, id) {
-    const s = G.stars[id]; let o = s.owner, n = s.n, t = 0;
-    const inc = [];
-    for (const q of G.squads) {
-      const e = q.path[q.path.length - 1]; let stop = e;
-      for (let i = q.i + 1; i < q.path.length; i++) if (G.stars[q.path[i]].owner !== q.owner) { stop = q.path[i]; break; }
-      if (stop !== id) continue;
-      let l = q.len - q.d; for (let i = q.i + 1; q.path[i] !== id; i++) l += dist(G.stars[q.path[i]], G.stars[q.path[i + 1]]);
-      inc.push({ t: l / SPEED, o: q.owner, n: q.n });
+  // Every placement worth considering, best first, valued per soldier spent.
+  function ideas(G, V, me, L, R, res, around) {
+    const score = reader(G, V, me, L), all = [], cands = [];
+    const add = (x, y) => { if (!around || (x - around.x) ** 2 + (y - around.y) ** 2 < 900) cands.push([clampX(x), clampY(y)]); };
+    const ox = R() * 9, oy = R() * 9;
+    for (let y = 4 + oy; y < H - 3; y += 9.5) for (let x = 4 + ox; x < W - 3; x += 9.5) add(x, y);
+    for (const s of V.stones) add(s.x, s.y);
+    for (const p of G.points) add(p.x, p.y);
+    for (const [x, y] of cands) for (const size of L.sizes) {
+      const n = Math.min(size, Math.floor(res)); if (n < 5) continue;
+      const r = score(x, y, n); if (!r) continue;
+      const src = source(V, me, x, y), dist = Math.hypot(src.x - x, src.y - y);
+      // value per soldier spent, gently preferring quick, nearby moves
+      const v = (r.gain - dist * 0.08) / Math.pow(n + 6, 0.75) * (1 + (R() - 0.5) * 2 * L.noise);
+      all.push({ v, x, y, n });
+      if (size >= res) break;
     }
-    const tough = toughness(G, id); inc.sort((a, b) => a.t - b.t); let lost = 0, when = 0;
-    for (const a of inc) {
-      if (o) n = Math.min(Math.max(n, KIND[s.k].cap), n + KIND[s.k].grow * (a.t - t)); t = a.t;
-      const m = o === s.owner ? tough : 1, h = a.n / m;
-      if (a.o === o) n += a.n; else if (h > n) { if (o === s.owner) { lost = h - n; when = a.t; } n = (h - n) * m; o = a.o; } else n -= h;
-    }
-    return { o, n, t, lost, when };
-  }
-  function makeAI(me, level, seed) {
-    return { me, L: LEVELS[level], R: rng(seed ^ (me * 7919)), next: 0.6 + me * 0.05, queue: [], last: null };
+    return all.sort((a, b) => b.v - a.v);
   }
   function think(G, A) {
-    const { me, L, R } = A, S = G.stars, foe = 3 - me, out = A.send || send;
-    for (const q of A.queue) if (G.t >= q.t && !q.done) { q.done = 1; if (S[q.from].owner === me && out(G, me, q.from, q.to, q.n)) A.last = q; }
-    A.queue = A.queue.filter(q => !q.done);
+    const { me, L, R } = A, foe = 3 - me;
     if (G.t < A.next || G.over) return;
-    A.next = G.t + L.period * (0.75 + R() * 0.5);
-    const F = S.map((_, i) => forecast(G, i)), own = F.map(f => f.o), base = value(G, own, me, L);
-    const queued = S.map(() => 0); A.queue.forEach(q => queued[q.from] += q.n);
-    // how much each of my stars can spare
-    const crit = S.map((s, i) => { if (s.owner !== me || !L.crit) return 0; const o = own.slice(); o[i] = foe; return Math.max(0, base - value(G, o, me, L)); });
-    const spare = S.map((s, i) => {
-      if (s.owner !== me) return 0;
-      let th = 0; for (const j of s.adj) if (S[j].owner === foe) th = Math.max(th, S[j].n);
-      let r = th * L.reserve * (1 + L.crit * Math.min(1.2, crit[i] / 60)); if (s.gate) r *= 1.3;
-      if (F[i].o !== me && L.defend) return 0;
-      const gr = s.air < AIR - 0.5; // suffocating: spend everything on breaking out
-      return Math.max(0, Math.floor(s.n - (gr ? 0 : r) - queued[i]));
-    });
-    const D = S.map((s, i) => spare[i] >= 2 ? reach(G, i, me) : null);
-    // How badly could the opponent hurt this position with one capture? (one-ply look-ahead)
-    const reply = (o, t, left) => {
-      const v0 = value(G, o, me, L); let worst = 0;
-      for (let i = 0; i < S.length; i++) {
-        if (o[i] !== me || S[i].gate) continue;
-        let st = 0; for (const j of S[i].adj) if (o[j] === foe) st = Math.max(st, S[j].n);
-        if (st < 4 || st < (i === t ? left : S[i].n) * 1.3) continue;
-        const p = o.slice(); p[i] = foe; worst = Math.max(worst, v0 - value(G, p, me, L));
-      }
-      return worst;
-    };
-    const cur = L.look ? reply(own, -1, 0) : 0;
-    for (let act = 0; act < L.acts; act++) {
-      let best = null;
-      for (let t = 0; t < S.length; t++) {
-        const f = F[t], defend = S[t].owner === me && f.o === foe;
-        if (f.o === me || (defend && !L.defend)) continue;
-        if (!defend && S[t].owner !== me && !S[t].adj.some(j => S[j].owner === me)) continue;
-        if (S[t].gate && S[t].owner === foe && !gateOpen(G, t, me)) continue;
-        const o = own.slice(); o[t] = me;
-        let gain = value(G, o, me, L) - base;
-        if (S[t].owner === foe || defend) gain *= 1.15;
-        // a group already out of air falls for free: do not waste soldiers on it
-        if (S[t].owner === foe && L.breath > 0.6 && S[t].air < AIR - 0.3) gain *= 0.35;
-        gain *= 1 + (R() - 0.5) * 2 * L.noise;
-        if (L.look && gain > 0) gain -= L.look * (reply(o, t, 5) - cur);
-        if (gain <= 0) continue;
-        const src = [];
-        for (let i = 0; i < S.length; i++) if (i !== t && spare[i] >= 2) {
-          if (D[i] && D[i][t] < Infinity) src.push({ i, eta: D[i][t] / SPEED });
-        }
-        src.sort((a, b) => a.eta - b.eta);
-        let have = 0; const use = [];
-        for (const c of src) {
-          if (c.eta > 7) break;
-          use.push(c); have += spare[c.i];
-          const lead = Math.max(0, c.eta - f.t);
-          let need = defend ? f.lost + 2 : (f.n + (f.o ? KIND[S[t].k].grow * lead : 0)) * (f.o === S[t].owner ? toughness(G, t) : 1) + 1;
-          if (S[t].owner === foe && L.breath > 0.5) for (const j of S[t].adj) if (S[j].owner === foe) need += S[j].n * 0.12;
-          need = Math.ceil(need * (S[t].owner === foe ? L.over : 1.0));
-          if (have >= need) {
-            const sc = gain / (need + 3 + c.eta * 3);
-            if (!best || sc > best.sc) best = { sc, t, need, use: use.slice(), eta: c.eta, foe: S[t].owner === foe };
-            break;
-          }
-        }
-      }
-      if (!best || best.sc < 0.12) break;
-      let left = best.foe ? Math.ceil(best.need * 1.15) : best.need;
-      for (const c of best.use) {
-        const n = Math.min(left, spare[c.i]); if (n < 1) continue; left -= n; spare[c.i] -= n;
-        const wait = L.stagger ? best.eta - c.eta : 0;
-        if (wait > 0.15) A.queue.push({ t: G.t + wait, from: c.i, to: best.t, n });
-        else { out(G, me, c.i, best.t, n); A.last = { from: c.i, to: best.t, n }; }
-      }
-      own[best.t] = me; F[best.t] = { o: me, n: 1, t: 9, lost: 0, when: 0 };
+    A.next = G.t + L.period * (0.7 + R() * 0.6);
+    const res = G.res[me]; if (res < 5) return;
+    // the board as it will look once everything in flight has arrived
+    const V = { stones: G.stones.map(s => ({ ...s, root: 0 })), points: G.points, res: [0, 0, 0], ev: [], nid: G.nid };
+    for (const q of [...G.swarms].sort((a, b) => (a.dur - a.t) - (b.dur - b.t))) if (q.owner === me || L.defend) {
+      resolve(V, q.owner, q.tx, q.ty, q.n, true); V.stones.forEach(s => s.root = 0);
     }
-    // logistics: idle stars behind the line feed the busiest front star
-    if (R() < L.logi) {
-      const press = S.map((s, i) => s.owner !== me ? -1 : s.adj.reduce((a, j) => a + (S[j].owner === foe ? 3 + S[j].n * 0.12 : S[j].owner ? 0 : 0.6), 0) + crit[i] / 40);
-      for (let i = 0; i < S.length; i++) {
-        if (S[i].owner !== me || spare[i] < 7) continue;
-        if (S[i].adj.some(j => S[j].owner === foe) && S[i].n < KIND[S[i].k].cap * 0.95) continue;
-        let b = -1, bs = press[i] + 0.8;
-        for (let j = 0; j < S.length; j++) if (j !== i && press[j] > 0 && S[j].n < KIND[S[j].k].cap * 1.3) {
-          if (!D[i] || D[i][j] === Infinity) continue;
-          const sc = press[j] - D[i][j] * 0.025; if (sc > bs) { bs = sc; b = j; }
-        }
-        if (b >= 0) { out(G, me, i, b, spare[i] * 0.85); if (level3(L)) continue; break; }
+    const all = ideas(G, V, me, L, R, res);
+    let best = all[0];
+    if (L.reply && best) { // read one move further: what is their best answer to each of my top ideas?
+      const read = reader(G, V, me, L); let bs = -Infinity;
+      const theirs = stones => { const a = ideas(G, { ...V, stones }, foe, { ...L, noise: 0, safety: 0, sizes: [9, 16, 25] }, () => 0.5, G.res[foe] + 3)[0]; return a ? Math.max(0, a.v) : 0; };
+      const before = theirs(V.stones);
+      for (const c of all.slice(0, L.width || 8)) {
+        if (c !== all[0] && c.v < L.floor * 0.12) continue; // never trade a good move for a timid one
+        const r = read(c.x, c.y, c.n); if (!r) continue;
+        // a good move gains for me and takes away their best reply
+        const sc = c.v - L.reply * (theirs(r.stones) - before);
+        if (sc > bs) { bs = sc; best = c; }
       }
     }
+    const pressure = res > T.cap - 8;
+    if (best && (best.v > L.floor * 0.12 || pressure && best.v > 0)) (A.send || place)(G, me, best.x, best.y, best.n);
   }
-  const level3 = L => L.logi >= 1;
 
-  return { T, W, H, SPEED, AIR, KIND, SIZES, LEVELS, rng, dist, mkStar, link, newGame, groups, owners, score, gateOpen, toughness, route, pathLen, send, step, makeAI, think, value };
+  return { T, W, H, CELL, SPEED, MERGE, ROOT, MAXN, TH, SIZES, LEVELS, rng, radius, force, fall, fields, newGame, measure, refresh, income, thickness, boost, outcome, stoneAt, sealedPoint, resolve, source, place, step, makeAI, think };
 })();
 if (typeof module !== 'undefined') module.exports = GG;
