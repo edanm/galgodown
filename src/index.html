@@ -36,11 +36,14 @@ h1,h2,h3,.go,.alt,.seg button,#names,#clock,#res,.lab,#lv button,.count{font-fam
 #clock{font-size:25px;font-weight:700;min-width:50px;text-align:right}
 #clock.low{color:#ff7a5c}
 #ctl{position:absolute;left:0;right:0;bottom:0;padding:0 12px calc(max(var(--sb),8px) + 4px);pointer-events:none}
-#pool{display:flex;align-items:center;gap:10px;margin-bottom:6px;font-variant-numeric:tabular-nums}
-#pool b{font-size:26px;line-height:1;min-width:30px;color:var(--me)}
-#pool .m{flex:1;height:10px;background:#0d0c09;border:1px solid var(--line);overflow:hidden}
-#pool .m i{display:block;height:100%;background:repeating-linear-gradient(90deg,var(--me) 0 5px,#8d5418 5px 7px)}
-#pool span{font-size:13px;color:var(--dim);text-align:right;white-space:nowrap}
+#pool{background:var(--panel);border:1px solid var(--line);border-radius:3px;padding:7px 10px 6px;height:66px}
+#pips{display:flex;gap:6px}
+#pips i{flex:1;height:26px;background:#0d0c09;border:1px solid var(--line);position:relative;overflow:hidden}
+#pips i::after{content:"";position:absolute;left:0;top:0;bottom:0;width:calc(var(--f,0) * 100%);background:#6b4314}
+#pips i.full::after{background:repeating-linear-gradient(135deg,var(--me) 0 7px,#c77720 7px 14px)}
+#pips.no{animation:no .35s}
+@keyframes no{25%{transform:translateX(-8px)}75%{transform:translateX(8px)}}
+#pmsg{font-size:14px;line-height:1.2;margin-top:5px;text-align:center;color:var(--ink);white-space:nowrap}
 .seg{display:flex;background:var(--panel);border:1px solid var(--line);border-radius:3px;padding:4px;pointer-events:auto;flex:none}
 .seg button{height:44px;min-width:58px;padding:0 10px;border-radius:2px;font-weight:700;font-size:19px;color:var(--dim)}
 .seg button[aria-pressed=true]{background:var(--ink);color:#1a170f}
@@ -53,12 +56,13 @@ h1,h2,h3,.go,.alt,.seg button,#names,#clock,#res,.lab,#lv button,.count{font-fam
 #cap.on{opacity:1}
 #cap b{display:inline-block;background:rgba(21,19,14,.94);border:1px solid var(--line);border-left:4px solid var(--warn);padding:8px 14px;font-size:15px;line-height:1.3;font-weight:600;text-wrap:balance}
 #card{position:absolute;left:12px;right:12px;background:#201e16 var(--grain);border:1px solid var(--line);border-top:5px solid var(--warn);padding:12px 14px 12px;box-shadow:0 10px 30px rgba(0,0,0,.6)}
-#card.top{top:calc(var(--st) + 64px)}#card.bottom{bottom:calc(max(var(--sb),8px) + 100px)}#card.mid{top:34%}
+#card.top{top:calc(var(--st) + 64px)}#card.bottom{bottom:calc(max(var(--sb),8px) + 88px)}#card.mid{top:34%}
 #card h3{font-size:24px;line-height:1.05;margin:0 0 5px}
 #card p{color:var(--ink);font-size:15px;line-height:1.4}
 #card .foot{display:flex;align-items:center;justify-content:space-between;margin-top:9px;gap:10px}
 #card .count{color:var(--dim);font-size:16px}
 #cnext{min-width:120px;height:44px;background:var(--me);color:#1a1004;font-family:var(--cond);text-transform:uppercase;font-size:21px;font-weight:700;border-radius:2px}
+#calt{min-height:44px;padding:0 14px;border:1px solid var(--line);border-radius:2px;font-family:var(--cond);text-transform:uppercase;font-size:19px;font-weight:700;margin-left:auto}
 #card .do{color:var(--warn);font-weight:700;font-size:15px}
 .sheet{position:absolute;inset:0;overflow-y:auto;-webkit-overflow-scrolling:touch;touch-action:pan-y;padding:calc(var(--st) + 22px) 20px calc(var(--sb) + 24px);background:rgba(21,19,14,.88);display:flex;flex-direction:column}
 .sheet>*{flex:none}
@@ -85,7 +89,7 @@ video{width:100%;max-width:300px;background:#000;display:block;margin:0 auto 18p
 #stats{display:grid;grid-template-columns:1fr auto auto;gap:6px 20px;margin:18px 0 24px;font-variant-numeric:tabular-nums}
 #stats b:nth-child(3n+2){color:var(--me)}#stats b:nth-child(3n){color:var(--foe)}#stats b{text-align:right}
 #stats span{color:var(--dim)}
-@media (max-height:700px){h1{font-size:46px}.lead{margin:6px 0 10px;font-size:15px}#lv button{height:44px}#lv{margin-bottom:10px;gap:3px}.sheet{padding-top:calc(var(--st) + 12px)}#card p{font-size:14px}}
+@media (max-height:700px){#lv button{min-height:0;height:40px}.alt{min-height:42px}.go{min-height:48px}h1{font-size:46px}.lead{margin:6px 0 10px;font-size:15px}#lv button{height:44px}#lv{margin-bottom:10px;gap:3px}.sheet{padding-top:calc(var(--st) + 12px)}#card p{font-size:14px}}
 @media (max-height:600px){.lead{display:none}h1{margin-bottom:8px}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}.hl{box-shadow:0 0 0 4px var(--warn)}}
 </style>
@@ -99,32 +103,26 @@ video{width:100%;max-width:300px;background:#000;display:block;margin:0 auto 18p
   <div id="clock"></div>
  </div>
  <div id="cap" role="status"><b></b></div>
- <div id="card" hidden><h3 id="ct"></h3><p id="cp"></p><div class="foot"><span class="count" id="cn"></span><span class="do" id="cdo"></span><button id="cnext">Next</button></div></div>
- <div id="ctl" hidden>
-  <div id="pool"><b id="res"></b><div class="m"><i id="fill"></i></div><span id="inc"></span></div>
-  <div class="seg" id="pct" role="group" aria-label="Soldiers per stone"></div>
- </div>
+ <div id="card" hidden><h3 id="ct"></h3><p id="cp"></p><div class="foot"><span class="count" id="cn"></span><span class="do" id="cdo"></span><button id="calt"></button><button id="cnext">Next</button></div></div>
+ <div id="ctl" hidden><div id="pool"><div id="pips"><i></i><i></i><i></i><i></i></div><div id="pmsg"></div></div></div>
 
  <div class="sheet" id="menu">
   <h1>Galgodown</h1>
-  <p class="lead">A battle for ground. Set up camps, hold territory, and control more of the field than the enemy.</p>
-  <button class="go" id="train" style="margin-bottom:12px">Tutorial: learn to play</button>
+  <p class="lead">A battle for ground. Tap to set up camps, surround the enemy’s, and cover more of the field than they do.</p>
+  <button class="go" id="train" style="margin-bottom:8px">Tutorial: learn by doing</button>
+  <button class="alt" id="example" style="margin-bottom:14px">Watch an example game</button>
   <div class="lab">Opponent</div><div id="lv" role="group" aria-label="Opponent"></div>
-  <div class="seg wide" id="sz" role="group" aria-label="Battle length" style="margin-bottom:12px"></div>
+  <div class="seg wide" id="sz" role="group" aria-label="Battle length" style="margin-bottom:10px"></div>
   <button class="go" id="play">Start battle</button>
-  <div class="row"><button class="alt" id="how">Field manual and video</button></div>
+  <div class="row"><button class="alt" id="how">Rules and video</button></div>
  </div>
 
  <div class="sheet solid" id="rules" hidden>
-  <h2 style="margin-bottom:16px">Field manual</h2>
-  <div class="rule"><h3>How you win</h3><p>Control more of the ground than the enemy when the clock runs out. The bar at the top shows each side’s share. In the second half, a lead of 38 points held for 10 seconds wins at once.</p></div>
-  <div class="rule"><h3>Camps</h3><p>A circle with a number is a camp: that many soldiers dug in. Camps never move. Bigger camps reach farther and are harder to take.</p></div>
-  <div class="rule"><h3>Deploying</h3><p>Your reserves are at the bottom. Pick Scout, Squad or Army, then touch the field. They march from your nearest camp and take 3 seconds to dig in. Slide your finger to aim before letting go.</p></div>
-  <div class="rule"><h3>Territory</h3><p>Each camp pushes control outward, strongest close in. Whoever pushes harder on a spot owns it. Where neither clearly does, it is no man’s land.</p></div>
-  <div class="rule"><h3>Reinforcements</h3><p>Ground the enemy cannot reach is secure and coloured more strongly. The more you have, the faster new soldiers arrive. Edges and corners are easiest to secure.</p></div>
-  <div class="rule"><h3>Attacking</h3><p>Deploy onto an enemy camp. Send more than it can absorb and it is yours. Friendly camps nearby give covering fire, to attack and to defence. Deploy onto your own camp to reinforce it.</p></div>
-  <div class="rule"><h3>Pinned camps</h3><p>A camp swamped by enemy control is pinned: it holds no ground, but the enemy cannot count the ground right beside it. Reinforce it, or weaken its neighbours, and it fights again.</p></div>
-  <div class="rule"><h3>Supply depots</h3><p>The crates. Holding one adds 3% to your score and speeds reinforcements. After it changes hands it is sealed for 10 seconds, so strike somewhere else meanwhile.</p></div>
+  <h2 style="margin-bottom:16px">The rules</h2>
+  <div class="rule"><h3>1. Send squads</h3><p>Tap the field. A squad marches there and builds a camp, and the ground around it turns your colour. You hold up to four squads, and they come back over time.</p></div>
+  <div class="rule"><h3>2. Make camps bigger</h3><p>Tap your own camp. It grows to two stripes, then three. Bigger camps cover more and are harder to destroy.</p></div>
+  <div class="rule"><h3>3. Surround to destroy</h3><p>When the other side presses harder on a camp than its own side does, a red count starts. At zero the camp is destroyed. Building beside it, or making it bigger, can save it.</p></div>
+  <div class="rule"><h3>4. Win on ground</h3><p>When the clock hits zero, whoever covers more of the field wins.</p></div>
   <h3 id="vh" style="margin-bottom:10px">A full match, sped up</h3>
   <video id="vid" playsinline controls muted loop preload="metadata"></video>
   <button class="go" id="rback">Back</button>
@@ -134,7 +132,7 @@ video{width:100%;max-width:300px;background:#000;display:block;margin:0 auto 18p
   <h2 style="margin-bottom:20px">Paused</h2>
   <button class="go" id="resume">Resume</button>
   <div class="row"><button class="alt" id="restart">Restart</button><button class="alt" id="quit">Quit to menu</button></div>
-  <div class="row"><button class="alt" id="help">Field manual</button><button class="alt" id="snd"></button></div>
+  <div class="row"><button class="alt" id="help">Rules</button><button class="alt" id="snd"></button></div>
  </div>
 
  <div class="sheet mid" id="end" hidden>

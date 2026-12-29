@@ -18,19 +18,20 @@ const done = () => { ws.close(); ch.once('exit', () => rmSync(prof, { recursive:
 try {
   await cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1.5, mobile: true });
   await cdp('Page.enable'); await cdp('Page.navigate', { url: 'file://' + encodeURI(root + 'index.html') }); await new Promise(r => setTimeout(r, 1200));
-  const opt = seed => `{size:'battle',foe:2,me:3,seed:${seed}}`;
+  const opt = seed => `{size:'normal',foe:2,me:3,seed:${seed}}`;
   if (args[0] === 'scan') {
     await ev('window.GGNoDraw = true');
-    for (let s = +args[1] || 1, e = s + (+args[2] || 20); s < e; s++) console.log(s, await ev(`(()=>{const c={take:[0,0,0],sleep:[0,0,0],wake:[0,0,0]};let low=99,flip=0,sg=0;const g=GGRecord({...${opt(s)},on:e=>{if(c[e.e])c[e.e][e.me]++}});let o,i=0;while(!(o=g.frame(${SPEED / FPS}))&&i++<12000){const p=g.G().sc.p,d=p[1]-p[2];if(g.G().t>30)low=Math.min(low,d);if(Math.abs(d)>.02&&Math.sign(d)!==sg){if(sg)flip++;sg=Math.sign(d)}}return (o===1?'WIN ':'loss ')+(g.G().t|0)+'s '+g.G().why+' low '+(low*100|0)+' flips '+flip+' take '+c.take.slice(1)+' sleep '+c.sleep.slice(1)+' wake '+c.wake.slice(1)})()`));
+    for (let s = +args[1] || 1, e = s + (+args[2] || 20); s < e; s++) console.log(s, await ev(`(()=>{const c={lost:[0,0,0],safe:[0,0,0]};let low=99,flip=0,sg=0;const g=GGRecord({...${opt(s)},on:e=>{if(c[e.e])c[e.e][e.me]++}});let o,i=0;while(!(o=g.frame(${SPEED / FPS}))&&i++<12000){const p=g.G().share,d=p[1]-p[2];if(g.G().t>30)low=Math.min(low,d);if(Math.abs(d)>.02&&Math.sign(d)!==sg){if(sg)flip++;sg=Math.sign(d)}}return (o===1?'WIN ':'loss ')+(g.G().t|0)+'s low '+(low*100|0)+' flips '+flip+' destroyed '+c.lost.slice(1)+' saved '+c.safe.slice(1)})()`));
   } else {
     const dir = args[1]; mkdirSync(dir, { recursive: true }); mkdirSync(root + 'video', { recursive: true });
-    await ev(`(()=>{const SP=${SPEED};let seen={},busy=0,g;const cap=(k,t,d=4,force)=>{const T=g.G().t;if(seen[k]||(!force&&T<busy))return;seen[k]=1;busy=T+d*SP;g.say(t,d*SP)};
+    await ev(`(()=>{const SP=${SPEED};let seen={},busy=0,g;const cap=(k,t,d=3.5,force)=>{const T=g.G().t;if(seen[k]||(!force&&T<busy))return;seen[k]=1;busy=T+d*SP;g.say(t,d*SP)};
       g=GGRecord({...${opt(+args[0])},on:e=>{
-        if(e.e==='point'&&e.me===1)cap('pt','Supply depot taken and sealed. Time to strike elsewhere',5);
-        if(e.e==='take'&&e.me===1)cap('take','Camp captured. Friendly camps nearby add support',4);
-        if(e.e==='sleep')cap('sleep','A swamped camp is pinned, but not destroyed',4.5);
-        if(e.e==='wake')cap('wake','The front moved, and a pinned camp is back in the fight',4.5,1);}});
-      window.REC=(dt)=>{const T=g.G().t;if(T>0.3)cap('a','Set up camps anywhere. The ground around them is yours',5.5);if(T>12)cap('b','Whoever holds more of the field at time wins',6);
+        if(e.e==='grow'&&e.me===1)cap('grow','Tap your own camp to make it bigger');
+        if(e.e==='danger'&&e.me===2)cap('d2','Surrounding a blue camp. A red count starts',4,1);
+        if(e.e==='danger'&&e.me===1)cap('d1','Our camp is surrounded. Help it before zero',4,1);
+        if(e.e==='lost'&&e.me===2)cap('l2','At zero the camp is destroyed',3.5,1);
+        if(e.e==='safe'&&e.me===1)cap('s1','Reinforced in time: saved',3.5,1);}});
+      window.REC=(dt)=>{const T=g.G().t;if(T>0.3)cap('a','Tap to send a squad. It builds a camp and takes the ground around it',4.5);if(T>14)cap('b','Cover more of the field than blue before time runs out',4);
         const o=g.frame(dt);if(o)cap('end',(o===1?'You win':'You lose')+' on ground held',9,1);return o}})()`);
     let n = 0, tail = 0, over = 0; const t0 = Date.now();
     while (tail < FPS * 2.5) {
