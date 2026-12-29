@@ -9,71 +9,85 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Galgodown">
-<meta name="theme-color" content="#12161f">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2312161f'/%3E%3Ccircle cx='12' cy='20' r='8' fill='%23ffb02e'/%3E%3Ccircle cx='22' cy='11' r='6' fill='%237c8cff'/%3E%3C/svg%3E">
+<meta name="theme-color" content="#15130e">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2315130e'/%3E%3Ccircle cx='12' cy='20' r='8' fill='%23e08a2e'/%3E%3Ccircle cx='22' cy='11' r='6' fill='%236f9fb4'/%3E%3C/svg%3E">
 <style>
-:root{--bg:#12161f;--panel:#1c2230;--line:#323b50;--ink:#f1f3f8;--dim:#a3acc0;--me:#ffb02e;--foe:#7c8cff;--ice:#dff4ff;
- --st:env(safe-area-inset-top,0px);--sb:env(safe-area-inset-bottom,0px)}
+:root{--bg:#15130e;--panel:#2a271d;--line:#57513c;--ink:#e9e0c8;--dim:#b3aa90;--me:#e08a2e;--foe:#6f9fb4;--warn:#d8b23a;
+ --st:env(safe-area-inset-top,0px);--sb:env(safe-area-inset-bottom,0px);
+ --cond:"DIN Condensed","Avenir Next Condensed","Oswald","Roboto Condensed","Arial Narrow",Impact,sans-serif;
+ --grain:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .8 0 0 0 0 .75 0 0 0 0 .6 0 0 0 .16 0'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)'/%3E%3C/svg%3E")}
 *{box-sizing:border-box;margin:0;-webkit-tap-highlight-color:transparent}
-html,body{height:100%;background:var(--bg);color:var(--ink);font:16px/1.4 ui-rounded,"SF Pro Rounded",system-ui,-apple-system,"Segoe UI",sans-serif;overflow:hidden;overscroll-behavior:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+html,body{height:100%;background:var(--bg) var(--grain);color:var(--ink);font:16px/1.45 "Avenir Next",system-ui,-apple-system,"Segoe UI",sans-serif;overflow:hidden;overscroll-behavior:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 body{position:fixed;inset:0}
 #app{position:absolute;inset:0;max-width:560px;margin:0 auto;overflow:hidden}
 canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;display:block}
 button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;touch-action:manipulation}
-button:focus-visible{outline:3px solid var(--ice);outline-offset:2px}
+button:focus-visible{outline:3px solid var(--warn);outline-offset:2px}
 [hidden]{display:none!important}
+h1,h2,h3,.go,.alt,.seg button,#names,#clock,#res,.lab,#lv button,.count{font-family:var(--cond);text-transform:uppercase;letter-spacing:.04em}
 #hud{position:absolute;top:0;left:0;right:0;padding:calc(var(--st) + 8px) 12px 0;display:flex;align-items:center;gap:10px;pointer-events:none;font-variant-numeric:tabular-nums}
-#hud button{pointer-events:auto;width:44px;height:44px;flex:none;border-radius:12px;background:var(--panel);display:grid;place-items:center}
+#hud button{pointer-events:auto;width:44px;height:44px;flex:none;border-radius:3px;background:var(--panel);border:1px solid var(--line);display:grid;place-items:center}
 #bar{flex:1;min-width:0}
-#names{display:flex;justify-content:space-between;font-size:13px;font-weight:600;margin-bottom:4px}
-#names span:first-child{color:var(--me)}#names span:last-child{color:#a5b0ff}
-#track{height:10px;border-radius:5px;background:#2a3245;position:relative;overflow:hidden}
+#names{display:flex;justify-content:space-between;font-size:17px;font-weight:700;margin-bottom:2px}
+#names span:first-child{color:var(--me)}#names span:last-child{color:var(--foe)}
+#track{height:12px;background:#0d0c09;border:1px solid var(--line);position:relative;overflow:hidden}
 #track i{position:absolute;top:0;bottom:0;transition:width .35s}
 #tm{left:0;background:var(--me)}#tf{right:0;background:var(--foe)}
-#clock{font-size:19px;font-weight:700;min-width:50px;text-align:right}
-#clock.low{color:var(--ice)}
+#clock{font-size:25px;font-weight:700;min-width:50px;text-align:right}
+#clock.low{color:#ff7a5c}
 #ctl{position:absolute;left:0;right:0;bottom:0;padding:0 12px calc(max(var(--sb),8px) + 4px);pointer-events:none}
 #pool{display:flex;align-items:center;gap:10px;margin-bottom:6px;font-variant-numeric:tabular-nums}
-#pool b{font-size:20px;min-width:30px;color:var(--me)}
-#pool .m{flex:1;height:8px;border-radius:4px;background:#2a3245;overflow:hidden}
-#pool .m i{display:block;height:100%;background:var(--me)}
-#pool span{font-size:13px;color:var(--dim);min-width:58px;text-align:right}
-.seg{display:flex;background:var(--panel);border-radius:14px;padding:4px;pointer-events:auto;flex:none}
-.seg button{height:44px;min-width:58px;padding:0 10px;border-radius:10px;font-weight:700;color:var(--dim)}
-.seg button[aria-pressed=true]{background:var(--ink);color:#12161f}
+#pool b{font-size:26px;line-height:1;min-width:30px;color:var(--me)}
+#pool .m{flex:1;height:10px;background:#0d0c09;border:1px solid var(--line);overflow:hidden}
+#pool .m i{display:block;height:100%;background:repeating-linear-gradient(90deg,var(--me) 0 5px,#8d5418 5px 7px)}
+#pool span{font-size:13px;color:var(--dim);text-align:right;white-space:nowrap}
+.seg{display:flex;background:var(--panel);border:1px solid var(--line);border-radius:3px;padding:4px;pointer-events:auto;flex:none}
+.seg button{height:44px;min-width:58px;padding:0 10px;border-radius:2px;font-weight:700;font-size:19px;color:var(--dim)}
+.seg button[aria-pressed=true]{background:var(--ink);color:#1a170f}
 #pct button{flex:1;display:flex;align-items:center;justify-content:center;gap:6px}
-#pct button small{font-size:12px;font-weight:600;opacity:.75}
+#pct button small{font-size:14px;opacity:.75}
 #pct button.poor{opacity:.45}
-#cap{position:absolute;left:16px;right:16px;top:calc(var(--st) + 62px);text-align:center;pointer-events:none;opacity:0;transition:opacity .25s}
+.hl{animation:hl 1s ease-in-out infinite alternate}
+@keyframes hl{from{box-shadow:0 0 0 2px var(--warn)}to{box-shadow:0 0 0 6px rgba(216,178,58,.45)}}
+#cap{position:absolute;left:16px;right:16px;top:calc(var(--st) + 66px);text-align:center;pointer-events:none;opacity:0;transition:opacity .25s}
 #cap.on{opacity:1}
-#cap b{display:inline-block;background:rgba(18,22,31,.93);padding:9px 16px;border-radius:12px;font-size:16px;line-height:1.3;font-weight:650;text-wrap:balance}
-.sheet{position:absolute;inset:0;overflow-y:auto;-webkit-overflow-scrolling:touch;touch-action:pan-y;padding:calc(var(--st) + 24px) 20px calc(var(--sb) + 24px);background:rgba(18,22,31,.86);display:flex;flex-direction:column}
+#cap b{display:inline-block;background:rgba(21,19,14,.94);border:1px solid var(--line);border-left:4px solid var(--warn);padding:8px 14px;font-size:15px;line-height:1.3;font-weight:600;text-wrap:balance}
+#card{position:absolute;left:12px;right:12px;background:#201e16 var(--grain);border:1px solid var(--line);border-top:5px solid var(--warn);padding:12px 14px 12px;box-shadow:0 10px 30px rgba(0,0,0,.6)}
+#card.top{top:calc(var(--st) + 64px)}#card.bottom{bottom:calc(max(var(--sb),8px) + 100px)}#card.mid{top:34%}
+#card h3{font-size:24px;line-height:1.05;margin:0 0 5px}
+#card p{color:var(--ink);font-size:15px;line-height:1.4}
+#card .foot{display:flex;align-items:center;justify-content:space-between;margin-top:9px;gap:10px}
+#card .count{color:var(--dim);font-size:16px}
+#cnext{min-width:120px;height:44px;background:var(--me);color:#1a1004;font-family:var(--cond);text-transform:uppercase;font-size:21px;font-weight:700;border-radius:2px}
+#card .do{color:var(--warn);font-weight:700;font-size:15px}
+.sheet{position:absolute;inset:0;overflow-y:auto;-webkit-overflow-scrolling:touch;touch-action:pan-y;padding:calc(var(--st) + 22px) 20px calc(var(--sb) + 24px);background:rgba(21,19,14,.88);display:flex;flex-direction:column}
 .sheet>*{flex:none}
-.sheet.solid{background:var(--bg)}
+.sheet.solid{background:var(--bg) var(--grain)}
 .sheet.mid{justify-content:center}
-h1{font-size:46px;line-height:1;font-weight:800;letter-spacing:-.02em}
-h2{font-size:30px;line-height:1.1;font-weight:800;letter-spacing:-.01em;text-wrap:balance}
-h3{font-size:18px;font-weight:700;margin-bottom:4px}
+h1{font-size:64px;line-height:.95;font-weight:800;padding-bottom:12px;background:repeating-linear-gradient(135deg,var(--warn) 0 10px,#15130e 10px 20px) left bottom/100% 7px no-repeat}
+h2{font-size:38px;line-height:1.05;text-wrap:balance}
+h3{font-size:22px;margin-bottom:4px}
 p{color:var(--dim);max-width:46ch}
-.lead{margin:8px 0 22px;font-size:17px;color:var(--ink)}
-.lab{font-size:14px;font-weight:600;color:var(--dim);margin:0 0 8px}
-.wide{width:100%;display:flex}.wide button{flex:1;min-width:0;line-height:1.15;padding:4px}
-.wide small{display:block;font-size:12px;font-weight:500;opacity:.8}
-#lv{display:grid;gap:6px;margin-bottom:18px}
-#lv button{display:flex;align-items:center;gap:12px;height:48px;padding:0 14px;border-radius:12px;background:var(--panel);text-align:left;font-weight:650;border:2px solid transparent}
-#lv button[aria-pressed=true]{border-color:var(--foe);background:#252c47}
-#lv .pips{display:flex;gap:3px}#lv .pips i{width:7px;height:7px;border-radius:50%;background:#46506a}#lv .pips i.on{background:var(--foe)}
-#lv em{margin-left:auto;font-style:normal;font-size:13px;font-weight:600;color:var(--me)}
-.go{height:56px;border-radius:16px;background:var(--me);color:#1d1503;font-weight:800;font-size:19px;width:100%}
-.alt{height:48px;border-radius:14px;background:var(--panel);font-weight:650;width:100%;padding:0 8px}
+.lead{margin:10px 0 18px;font-size:16px;color:var(--ink)}
+.lab{font-size:17px;font-weight:700;color:var(--dim);margin:0 0 6px}
+.wide{width:100%;display:flex}.wide button{flex:1;min-width:0;line-height:1.05;padding:4px}
+.wide small{display:block;font-size:14px;font-weight:500;opacity:.8}
+#lv{display:grid;gap:5px;margin-bottom:14px}
+#lv button{display:flex;align-items:center;gap:12px;height:44px;padding:0 14px;border-radius:2px;background:var(--panel);text-align:left;font-weight:700;font-size:20px;border:1px solid var(--line)}
+#lv button[aria-pressed=true]{border-color:var(--foe);box-shadow:inset 5px 0 0 var(--foe);background:#2d3232}
+#lv .pips{display:flex;gap:3px}#lv .pips i{width:6px;height:14px;background:#4d4836}#lv .pips i.on{background:var(--foe)}
+#lv em{margin-left:auto;font-style:normal;font-size:16px;color:var(--me)}
+.go{min-height:54px;border-radius:3px;background:var(--me);color:#1a1004;font-weight:800;font-size:25px;width:100%}
+.alt{min-height:46px;border-radius:3px;background:var(--panel);border:1px solid var(--line);font-weight:700;font-size:19px;width:100%;padding:0 8px}
 .row{display:flex;gap:8px;margin-top:8px}
-.rule{display:flex;gap:14px;margin:0 0 20px}.rule svg{flex:none;width:84px;height:84px;background:var(--panel);border-radius:14px}
-video{width:100%;max-width:300px;border-radius:18px;background:#000;display:block;margin:0 auto 18px;aspect-ratio:9/19.5}
-#stats{display:grid;grid-template-columns:1fr auto auto;gap:6px 20px;margin:18px 0 26px;font-variant-numeric:tabular-nums}
-#stats b:nth-child(3n+2){color:var(--me)}#stats b:nth-child(3n){color:#a5b0ff}#stats b{text-align:right}
+.rule{margin:0 0 18px;border-left:4px solid var(--line);padding-left:12px}.rule h3{color:var(--warn)}
+video{width:100%;max-width:300px;background:#000;display:block;margin:0 auto 18px;aspect-ratio:9/19.5;border:1px solid var(--line)}
+#stats{display:grid;grid-template-columns:1fr auto auto;gap:6px 20px;margin:18px 0 24px;font-variant-numeric:tabular-nums}
+#stats b:nth-child(3n+2){color:var(--me)}#stats b:nth-child(3n){color:var(--foe)}#stats b{text-align:right}
 #stats span{color:var(--dim)}
-@media (max-height:700px){h1{font-size:36px}.lead{margin:6px 0 12px;font-size:15px}#lv button{height:44px}#lv{margin-bottom:12px;gap:4px}.sheet{padding-top:calc(var(--st) + 14px)}}
-@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+@media (max-height:700px){h1{font-size:46px}.lead{margin:6px 0 10px;font-size:15px}#lv button{height:44px}#lv{margin-bottom:10px;gap:3px}.sheet{padding-top:calc(var(--st) + 12px)}#card p{font-size:14px}}
+@media (max-height:600px){.lead{display:none}h1{margin-bottom:8px}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}.hl{box-shadow:0 0 0 4px var(--warn)}}
 </style>
 </head>
 <body>
@@ -85,6 +99,7 @@ video{width:100%;max-width:300px;border-radius:18px;background:#000;display:bloc
   <div id="clock"></div>
  </div>
  <div id="cap" role="status"><b></b></div>
+ <div id="card" hidden><h3 id="ct"></h3><p id="cp"></p><div class="foot"><span class="count" id="cn"></span><span class="do" id="cdo"></span><button id="cnext">Next</button></div></div>
  <div id="ctl" hidden>
   <div id="pool"><b id="res"></b><div class="m"><i id="fill"></i></div><span id="inc"></span></div>
   <div class="seg" id="pct" role="group" aria-label="Soldiers per stone"></div>
@@ -92,26 +107,24 @@ video{width:100%;max-width:300px;border-radius:18px;background:#000;display:bloc
 
  <div class="sheet" id="menu">
   <h1>Galgodown</h1>
-  <p class="lead">Claim ground now, or build strength for later. You can’t have both at once.</p>
+  <p class="lead">A battle for ground. Set up camps, hold territory, and control more of the field than the enemy.</p>
+  <button class="go" id="train" style="margin-bottom:12px">Tutorial: learn to play</button>
   <div class="lab">Opponent</div><div id="lv" role="group" aria-label="Opponent"></div>
-  <div class="lab">Board</div><div class="seg wide" id="sz" role="group" aria-label="Board size" style="margin-bottom:20px"></div>
-  <button class="go" id="play">Play</button>
-  <div class="row"><button class="alt" id="train">Training</button><button class="alt" id="how">Rules and video</button></div>
+  <div class="seg wide" id="sz" role="group" aria-label="Battle length" style="margin-bottom:12px"></div>
+  <button class="go" id="play">Start battle</button>
+  <div class="row"><button class="alt" id="how">Field manual and video</button></div>
  </div>
 
  <div class="sheet solid" id="rules" hidden>
-  <h2 style="margin-bottom:18px">How it works</h2>
-  <div class="rule"><svg viewBox="0 0 84 84"><circle cx="30" cy="54" r="26" fill="#ffb02e" opacity=".3"/><circle cx="30" cy="54" r="10" fill="#ffb02e"/><path d="M42 42 62 22" stroke="#fff" stroke-width="3" stroke-dasharray="3 5"/><circle cx="64" cy="20" r="6" fill="none" stroke="#ffb02e" stroke-width="3"/></svg>
-   <div><h3>Place stones anywhere</h3><p>Pick a size and touch the board. Soldiers fly from your nearest stone and settle there. A new stone takes three seconds to take root. The stone casts influence, and whoever has more of it owns the ground.</p></div></div>
-  <div class="rule"><svg viewBox="0 0 84 84"><path d="M0 84V36Q36 40 44 84z" fill="#ffb02e" opacity=".5"/><circle cx="14" cy="52" r="6" fill="#ffb02e"/><circle cx="28" cy="68" r="6" fill="#ffb02e"/><circle cx="56" cy="30" r="12" fill="#ffb02e"/><circle cx="56" cy="30" r="23" fill="none" stroke="#ffb02e" stroke-width="2" stroke-dasharray="4 4"/></svg>
-   <div><h3>Territory pays now</h3><p>Ground the enemy can’t reach is secure, and secure ground trains new soldiers. Corners and edges are cheapest to secure.</p></div></div>
-  <div class="rule"><svg viewBox="0 0 84 84"><circle cx="24" cy="22" r="9" fill="#ffb02e"/><circle cx="24" cy="62" r="9" fill="#ffb02e"/><circle cx="62" cy="42" r="8" fill="#7c8cff"/><path d="M30 28 50 39M30 57 50 46" stroke="#fff" stroke-width="3"/></svg>
-   <div><h3>Influence pays later</h3><p>Stones facing the open board secure little, but they are thick: attacks and defence near them hit harder. Drive enemy stones toward your wall.</p></div></div>
-  <div class="rule"><svg viewBox="0 0 84 84"><circle cx="42" cy="42" r="12" fill="none" stroke="#ffb02e" stroke-width="3" stroke-dasharray="5 4"/><g fill="#7c8cff"><circle cx="16" cy="24" r="9"/><circle cx="68" cy="26" r="9"/><circle cx="44" cy="72" r="9"/></g></svg>
-   <div><h3>Nothing dies, it sleeps</h3><p>A stone swamped by enemy influence falls asleep. It gives nothing, but the ground around it can’t be counted by the enemy. Reinforce it or weaken its neighbours and it wakes. Removing it costs them soldiers.</p></div></div>
-  <div class="rule"><svg viewBox="0 0 84 84"><path d="M42 16 68 42 42 68 16 42z" fill="none" stroke="#dff4ff" stroke-width="4"/><circle cx="42" cy="42" r="10" fill="#ffb02e"/><path d="M42 6a36 36 0 1 1-34 24" fill="none" stroke="#dff4ff" stroke-width="3"/></svg>
-   <div><h3>Fight for the vital points</h3><p>Each diamond you hold adds to your score and your income. Take one and it is sealed for ten seconds, so use that time to make a threat somewhere else.</p></div></div>
-  <div class="rule" style="display:block"><h3>Winning</h3><p>When time runs out, the bigger share of the board wins. A crushing lead ends the match early. Every swarm in flight is visible, so you have time to answer it, or to ignore it and play somewhere bigger.</p></div>
+  <h2 style="margin-bottom:16px">Field manual</h2>
+  <div class="rule"><h3>How you win</h3><p>Control more of the ground than the enemy when the clock runs out. The bar at the top shows each side’s share. In the second half, a lead of 38 points held for 10 seconds wins at once.</p></div>
+  <div class="rule"><h3>Camps</h3><p>A circle with a number is a camp: that many soldiers dug in. Camps never move. Bigger camps reach farther and are harder to take.</p></div>
+  <div class="rule"><h3>Deploying</h3><p>Your reserves are at the bottom. Pick Scout, Squad or Army, then touch the field. They march from your nearest camp and take 3 seconds to dig in. Slide your finger to aim before letting go.</p></div>
+  <div class="rule"><h3>Territory</h3><p>Each camp pushes control outward, strongest close in. Whoever pushes harder on a spot owns it. Where neither clearly does, it is no man’s land.</p></div>
+  <div class="rule"><h3>Reinforcements</h3><p>Ground the enemy cannot reach is secure and coloured more strongly. The more you have, the faster new soldiers arrive. Edges and corners are easiest to secure.</p></div>
+  <div class="rule"><h3>Attacking</h3><p>Deploy onto an enemy camp. Send more than it can absorb and it is yours. Friendly camps nearby give covering fire, to attack and to defence. Deploy onto your own camp to reinforce it.</p></div>
+  <div class="rule"><h3>Pinned camps</h3><p>A camp swamped by enemy control is pinned: it holds no ground, but the enemy cannot count the ground right beside it. Reinforce it, or weaken its neighbours, and it fights again.</p></div>
+  <div class="rule"><h3>Supply depots</h3><p>The crates. Holding one adds 3% to your score and speeds reinforcements. After it changes hands it is sealed for 10 seconds, so strike somewhere else meanwhile.</p></div>
   <h3 id="vh" style="margin-bottom:10px">A full match, sped up</h3>
   <video id="vid" playsinline controls muted loop preload="metadata"></video>
   <button class="go" id="rback">Back</button>
@@ -121,7 +134,7 @@ video{width:100%;max-width:300px;border-radius:18px;background:#000;display:bloc
   <h2 style="margin-bottom:20px">Paused</h2>
   <button class="go" id="resume">Resume</button>
   <div class="row"><button class="alt" id="restart">Restart</button><button class="alt" id="quit">Quit to menu</button></div>
-  <div class="row"><button class="alt" id="snd"></button><button class="alt" id="flip"></button></div>
+  <div class="row"><button class="alt" id="help">Field manual</button><button class="alt" id="snd"></button></div>
  </div>
 
  <div class="sheet mid" id="end" hidden>

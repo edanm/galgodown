@@ -26,12 +26,12 @@ try {
     const dir = args[1]; mkdirSync(dir, { recursive: true }); mkdirSync(root + 'video', { recursive: true });
     await ev(`(()=>{const SP=${SPEED};let seen={},busy=0,g;const cap=(k,t,d=4,force)=>{const T=g.G().t;if(seen[k]||(!force&&T<busy))return;seen[k]=1;busy=T+d*SP;g.say(t,d*SP)};
       g=GGRecord({...${opt(+args[0])},on:e=>{
-        if(e.e==='point'&&e.me===1)cap('pt','A vital point is sealed for 10 seconds. Time to make threats elsewhere',5);
-        if(e.e==='take'&&e.me===1)cap('take','Attacks next to your own stones hit harder',4);
-        if(e.e==='sleep')cap('sleep','Swamped stones fall asleep, but they are not gone',4.5);
-        if(e.e==='wake')cap('wake','The fight moved, and a sleeping stone woke up',4.5,1);}});
-      window.REC=(dt)=>{const T=g.G().t;if(T>0.3)cap('a','Place stones anywhere. Their influence claims ground',5.5);if(T>12)cap('b','Secure ground trains more soldiers. Stones facing the centre build strength',6);
-        const o=g.frame(dt);if(o)cap('end',(o===1?'You win':'You lose')+' on share of the board',9,1);return o}})()`);
+        if(e.e==='point'&&e.me===1)cap('pt','Supply depot taken and sealed. Time to strike elsewhere',5);
+        if(e.e==='take'&&e.me===1)cap('take','Camp captured. Friendly camps nearby add support',4);
+        if(e.e==='sleep')cap('sleep','A swamped camp is pinned, but not destroyed',4.5);
+        if(e.e==='wake')cap('wake','The front moved, and a pinned camp is back in the fight',4.5,1);}});
+      window.REC=(dt)=>{const T=g.G().t;if(T>0.3)cap('a','Set up camps anywhere. The ground around them is yours',5.5);if(T>12)cap('b','Whoever holds more of the field at time wins',6);
+        const o=g.frame(dt);if(o)cap('end',(o===1?'You win':'You lose')+' on ground held',9,1);return o}})()`);
     let n = 0, tail = 0, over = 0; const t0 = Date.now();
     while (tail < FPS * 2.5) {
       over = await ev(`REC(${over ? 1 / FPS : SPEED / FPS})`); if (over) tail++;

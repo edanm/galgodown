@@ -3,12 +3,14 @@
 A fast real-time territory game for iPhone, inspired by Go, Galcon and Ender's Game. `index.html` is the whole game, video included: host it anywhere.
 
 ## Rules
-1. **Place** stones anywhere. Soldiers fly from your nearest stone and take three seconds to root. Each stone casts influence; whoever has more of it owns the ground.
-2. **Territory pays now.** Ground the enemy can't reach is secure, and trains more soldiers. Edges are cheapest to secure.
-3. **Influence pays later.** Attacking or defending near your other stones hits harder.
-4. **Nothing dies, it sleeps.** A stone swamped by enemy influence gives nothing but keeps the ground around it unsettled. It wakes if the balance turns.
-5. **Vital points** add score and income. A point is sealed for ten seconds after it changes hands, which is the time to make threats elsewhere (the ko).
-6. Bigger share of the board at time wins. A crushing lead ends early.
+1. **Win** by controlling more of the field than the enemy when the clock runs out. A crushing lead ends it early.
+2. **Camps.** Touch the field to send soldiers there. They march from your nearest camp and take three seconds to dig in.
+3. **Territory.** Each camp pushes control outward; the stronger side owns the spot. Ground the enemy can't reach is secure and speeds up reinforcements.
+4. **Attack** by deploying onto an enemy camp. Friendly camps nearby give support, to attack and defence.
+5. **Pinned.** A camp swamped by enemy control holds nothing, but isn't destroyed. It fights again if the balance turns.
+6. **Supply depots** add score and income, and are sealed for ten seconds after changing hands.
+
+The in-game tutorial teaches these one at a time. In the code, camps are `stones`, pinned is `dorm` and depots are `points`.
 
 ## Design notes
 - From Go: territory versus influence and joseki-style trades, *aji* (potential left unused), and ko threats.
