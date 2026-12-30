@@ -3,15 +3,17 @@
 A fast real-time territory game for iPhone, inspired by Galcon and Go. `index.html` is the whole game: host it anywhere.
 
 ## Rules
-1. **Ground grows soldiers.** Each camp owns the ground nearest to it and grows as fast as that ground is big.
-2. **Drag from your camps.** To empty ground builds a camp (costs 5), to your own reinforces, to the enemy attacks.
-3. **Capture by numbers.** Defenders are dug in: attackers need half again as many.
-4. **Win** by holding more ground when time runs out, or by taking every enemy camp.
+1. **Win** by holding more ground when time runs out, or by taking every enemy camp.
+2. **Ground grows soldiers.** Each camp owns the ground nearest to it; brighter ground grows faster.
+3. **Drag from your camps.** To empty ground builds a camp (costs 5), to your own reinforces, to any other attacks. Fights are one for one.
+4. **Supply links.** Nearby camps send half their soldiers to help each other. An enemy camp on the line cuts it.
+5. **Each map is new:** rocks to march around, factories that grow soldiers faster, bunkers with walls.
 
 ## Design notes
-- The trade-off: spreading grows your army faster, and every soldier sent leaves a camp weaker.
-- AI-vs-AI checks: never expanding, never attacking, emptying camps and hoarding all lose.
+- The trade-offs: spreading grows more but leaves camps unsupported; sending soldiers leaves a camp weak.
+- AI-vs-AI checks: spreading too fast, ignoring prizes and never attacking all lose.
 - Every number lives at the top of `src/sim.js` (`T` and `LEVELS`).
+- Tag `v0.1` is the version before links, rocks and prizes.
 
 ## Deploy
 Put `index.html` in a GitHub repository, then Settings > Pages > Deploy from a branch.
