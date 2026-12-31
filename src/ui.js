@@ -5,8 +5,8 @@ const NAME = ['', 'Orange', 'Blue'];
 const FONT = '"DIN Condensed","Avenir Next Condensed","Oswald","Roboto Condensed","Arial Narrow",Impact,sans-serif';
 const LV = GG.LEVELS;
 let store = { lv: 0, sz: 'normal', snd: true, won: {}, trained: false, extras: { ...GG.DEFAULTS }, code: '' };
-try { Object.assign(store, JSON.parse(localStorage.galgodown6 || '{}')); } catch {}
-const save = () => { try { localStorage.galgodown6 = JSON.stringify(store); } catch {} };
+try { Object.assign(store, JSON.parse(localStorage.galgodown7 || '{}')); } catch {}
+const save = () => { try { localStorage.galgodown7 = JSON.stringify(store); } catch {} };
 
 // mode: menu (demo behind it), play, train (tutorial), watch (example game)
 let G, AIs = [], mode = 'menu', paused = false, view = {}, now = 0;
@@ -78,10 +78,49 @@ function crater(x, y, r) { // fighting leaves marks that stay
   for (let i = 0; i < 14; i++) { const a = Math.random() * 6.3, d = (0.4 + Math.random()) * r * k; sx2.fillStyle = 'rgba(8,6,3,.5)'; sx2.fillRect(px_ + Math.cos(a) * d, py + Math.sin(a) * d, 2, 2); }
 }
 
+// ---------- ground: the colour says whose it is, the brightness how fast that camp grows
+const FC = 1.25, FW = GG.W / FC, FH = GG.H / FC, [fill, fx2] = layer();
+fill.width = FW; fill.height = FH;
+const TONE = [null, [178, 106, 34], [62, 118, 146]];
+let shown = new Float32Array(FW * FH * 4), goal = new Float32Array(FW * FH * 4), edges = [[], [], []], inner = [], seen = -1;
+function repaint() {
+  const g = GG.ground(G.camps, FC, G.rocks), own = new Uint8Array(FW * FH), tone = G.camps.map(c => TONE[c.owner]);
+  for (let k = 0; k < own.length; k++) {
+    const i = g.own[k], o = i < 0 ? 0 : G.camps[i].owner; own[k] = o;
+    if (o) { goal[k * 4] = tone[i][0]; goal[k * 4 + 1] = tone[i][1]; goal[k * 4 + 2] = tone[i][2]; } goal[k * 4 + 3] = o ? 150 : 0;
+  }
+  edges = [[], [], []]; inner = [];
+  for (let y = 0; y < FH; y++) for (let x = 0; x < FW; x++) {
+    const k = y * FW + x;
+    for (const [nx, ny, seg] of [[x + 1, y, [x + 1, y, x + 1, y + 1]], [x, y + 1, [x, y + 1, x + 1, y + 1]]]) {
+      if (nx >= FW || ny >= FH) continue; const j = ny * FW + nx, a = own[k], b = own[j];
+      if (a !== b) { if (a) edges[a].push(seg); if (b) edges[b].push(seg); }
+      else if (a && g.own[k] !== g.own[j]) inner.push(seg);
+    }
+  }
+  seen = G.version;
+}
+function drawLand(dt) {
+  const t = Math.min(1, dt * 7), img = fx2.createImageData(FW, FH), d = img.data;
+  for (let i = 0; i < shown.length; i += 4) {
+    if (shown[i + 3] < 1) { shown[i] = goal[i]; shown[i + 1] = goal[i + 1]; shown[i + 2] = goal[i + 2]; }
+    for (let j = 0; j < 4; j++) { shown[i + j] += (goal[i + j] - shown[i + j]) * t; d[i + j] = shown[i + j]; }
+  }
+  fx2.putImageData(img, 0, 0);
+  const k = view.k, w = GG.W * k, h = GG.H * k, ox = view.ox, oy = view.oy;
+  cx.drawImage(ground, ox, oy, w, h); cx.drawImage(fill, ox, oy, w, h); cx.drawImage(scars, ox, oy, w, h);
+  cx.lineCap = 'round';
+  const trace = list => { cx.beginPath(); for (const [a, b, c, e] of list) { cx.moveTo(X(a * FC), Y(b * FC)); cx.lineTo(X(c * FC), Y(e * FC)); } cx.stroke(); };
+  cx.strokeStyle = 'rgba(12,9,4,.28)'; cx.lineWidth = 1; trace(inner);
+  for (const o of [1, 2]) { cx.strokeStyle = COL[o]; cx.lineWidth = 2; trace(edges[o]); }
+  cx.strokeStyle = '#57513c'; cx.lineWidth = 2; cx.strokeRect(ox, oy, w, h);
+  drawRocks();
+}
+
 // ---------- matches
 function start(opt) {
-  G = GG.newGame(opt); AIs = opt.ai || []; drags.clear(); picked = []; fx = []; acc = 0; ending = 0; paused = false; sx2.clearRect(0, 0, 9999, 9999); told = {};
-  stat = { taken: [0, 0, 0], sent: [0, 0, 0] }; layout(); hud();
+  G = GG.newGame(opt); AIs = opt.ai || []; drags.clear(); picked = []; fx = []; acc = 0; ending = 0; paused = false; shown.fill(0); sx2.clearRect(0, 0, 9999, 9999); told = {};
+  stat = { taken: [0, 0, 0], sent: [0, 0, 0] }; layout(); repaint(); hud();
 }
 function leave() { step = -1; watch = null; unmark(); $('card').hidden = true; }
 let last = {};
@@ -109,14 +148,14 @@ const SCENES = {
 };
 // from/to: where the player must drag. goal: how we know it worked. run: time passes while reading.
 const STEPS = [
-  { scene: 'grow', run: true, title: 'Take their HQ', text: 'The flags are headquarters. <b>Capture the blue one to win.</b> The number is soldiers, and they grow by themselves.' },
-  { title: 'Build a camp', text: 'Drag from your HQ to the circle. Close to home, a camp is <b>small</b> and grows slowly.', top: 40, from: [50, 128], to: [76, 112], goal: () => at(76, 112) },
-  { title: 'Go farther', text: 'Now build far from home. <b>Bigger circle, faster growth.</b> But your help is far away too.', top: 40, from: [50, 128], to: [22, 62], goal: () => at(22, 62) },
+  { scene: 'grow', run: true, title: 'Take their HQ', text: 'The flags are headquarters. <b>Capture the blue one to win.</b> Your HQ makes soldiers very fast. The coloured ground around it is yours.' },
+  { title: 'Build close', text: 'Drag from your HQ to the circle. Close camps get <b>walls</b> (extra defenders), but share ground, so they grow <b>slowly</b>.', top: 40, from: [50, 128], to: [62, 119], goal: () => at(62, 119) },
+  { title: 'Build far', text: 'Now build out alone. It owns all that ground: <b>bigger circle, faster growth</b>. But it has no walls.', top: 40, from: [50, 128], to: [22, 62], goal: () => at(22, 62) },
   { scene: 'attack', title: 'Attack', text: 'One soldier cancels one. Tap <b>Send all</b>, drag to the blue camp and hold: <b>green tick</b> you take it, <b>red cross</b> you do not.', from: [30, 100], to: [70, 66], needAll: true, goal: () => at(70, 66) },
   { scene: 'defend', title: 'Save your camp', text: 'Sending soldiers leaves a camp weak. The red <b>!</b> means it will fall. Send help from your HQ.', from: [50, 128], to: [24, 88], enemy: [[40, 34], [24, 88], 0.8], goal: () => quiet() && at(24, 88) },
   { scene: 'gang', title: 'Strike together', text: 'Tap <b>Send all</b>, start on one camp, <b>sweep across the other</b>, and release on blue.', from: [22, 104], also: [78, 104], to: [50, 64], needAll: true, goal: () => at(50, 64) },
-  { scene: 'take', title: 'Finish it', text: 'An HQ has <b>walls</b> (the blocks): 50 extra defenders. Sweep both camps into it with <b>Send all</b>.', from: [22, 82], also: [78, 82], to: [50, 40], needAll: true, goal: () => at(50, 40) },
-  { title: 'That is the game', text: 'Spread out to grow. Keep enough at home. Take their HQ. If time runs out, the bigger army wins.', next: 'Play', alt: 'Watch a game' },
+  { scene: 'take', title: 'Finish it', text: 'An HQ has a <b>full ring of walls</b>: 30 extra defenders. Sweep both camps into it with <b>Send all</b>.', from: [22, 82], also: [78, 82], to: [50, 40], needAll: true, goal: () => at(50, 40) },
+  { title: 'That is the game', text: 'Spread out to grow and claim ground. Cluster to defend. Take their HQ. If time runs out, <b>most ground wins</b>.', next: 'Play', alt: 'Watch a game' },
 ];
 function tutorial(i) {
   const S = STEPS[i];
@@ -159,7 +198,7 @@ function watchGame() {
 function narrate(m) {
   const from = G.camps.find(c => c.id === m.id), p = GG.forecast(G, m.o, [m.id], m.x, m.y, 1), who = NAME[m.o], them = NAME[3 - m.o], keep = Math.floor(from.n - m.count);
   const cost = keep < 4 ? ' The camp it left is nearly empty.' : ` It keeps ${keep} at home.`;
-  if (p.kind === 'build') return [`${who} builds a camp`, `${p.reach > 0.55 ? 'Far from home: it will grow fast, but help is far away.' : p.reach > 0.25 ? 'A middle distance: decent growth, help not far.' : 'Close to home: slow but safe.'}${cost}`];
+  if (p.kind === 'build') return [`${who} builds a camp`, `${p.walls ? 'Close to friends: they wall each other in, but share ground so it grows slower.' : 'Out on its own: all that ground is its own, so it grows fast, with no walls.'}${cost}`];
   if (p.kind === 'join') return [`${who} reinforces`, `${m.count} move across to hold that camp or strike from it.${cost}`];
   const c = p.to.camp, what = c.hq === 3 - m.o ? `the ${them.toLowerCase()} HQ!` : !c.owner ? `a grey ${c.kind}.` : `${them === "Orange" ? "an orange" : "a blue"} camp.`;
   return [`${who} attacks`, `${m.count} march on ${what}${cost}`];
@@ -271,20 +310,20 @@ function hush() { $('cap').classList.remove('on'); capT = 0; }
 function finish() {
   if (mode === 'menu') return attract();
   const w = G.over === 1, men = o => Math.floor(GG.army(G, o));
-  if (mode === 'watch') { watch.over = true; watch.waiting = true; card(`${NAME[G.over]} wins`, G.why === 'hq' ? 'The enemy headquarters fell. Your turn.' : 'Time ran out: the bigger army wins. Your turn.', '', 'Play', 'Menu'); $('card').className = 'mid'; return; }
+  if (mode === 'watch') { watch.over = true; watch.waiting = true; card(`${NAME[G.over]} wins`, G.why === 'hq' ? 'The enemy headquarters fell. Your turn.' : 'Time ran out: more ground wins. Your turn.', '', 'Play', 'Menu'); $('card').className = 'mid'; return; }
   if (w) { store.won[store.lv] = 1; save(); }
   $('et').textContent = w ? 'Victory' : 'Defeat';
-  $('ew').textContent = G.why === 'hq' ? (w ? 'You captured their HQ.' : 'They captured your HQ.') : w ? 'Time ran out with the bigger army yours.' : 'Time ran out with the bigger army theirs.';
+  $('ew').textContent = G.why === 'hq' ? (w ? 'You captured their HQ.' : 'They captured your HQ.') : w ? 'Time ran out and you held more ground.' : 'Time ran out and they held more ground.';
   const camps = o => G.camps.filter(c => c.owner === o).length;
-  $('stats').innerHTML = `<span></span><b>You</b><b>${LV[store.lv].name}</b><span>Army</span><b>${men(1)}</b><b>${men(2)}</b><span>Camps</span><b>${camps(1)}</b><b>${camps(2)}</b><span>Camps captured</span><b>${stat.taken[1]}</b><b>${stat.taken[2]}</b><span>Soldiers sent</span><b>${stat.sent[1]}</b><b>${stat.sent[2]}</b>`;
+  $('stats').innerHTML = `<span></span><b>You</b><b>${LV[store.lv].name}</b><span>Ground</span><b>${Math.round(G.share[1] * 100)}%</b><b>${Math.round(G.share[2] * 100)}%</b><span>Army</span><b>${men(1)}</b><b>${men(2)}</b><span>Camps</span><b>${camps(1)}</b><b>${camps(2)}</b><span>Camps captured</span><b>${stat.taken[1]}</b><b>${stat.taken[2]}</b><span>Soldiers sent</span><b>${stat.sent[1]}</b><b>${stat.sent[2]}</b>`;
   const up = w && store.lv < 4;
   $('e1').textContent = up ? `Face the ${LV[store.lv + 1].name}` : 'Fight again'; $('e1').onclick = () => { if (up) store.lv++; store.code = newCode(); save(); match(); };
   $('e2').textContent = 'Same map'; $('e2').onclick = () => match({ code: last.code }); $('ecode').textContent = 'Map ' + G.code; show('end');
 }
 function hud() {
-  const a = GG.army(G, 1), b = GG.army(G, 2), all = a + b || 1, two = mode === 'watch' || mode === 'menu';
-  $('tm').style.width = a / all * 100 + '%'; $('tf').style.width = b / all * 100 + '%';
-  $('nm').textContent = `${two ? 'Orange' : 'You'} ${Math.floor(a)}`; $('nf').textContent = `${Math.floor(b)} ${mode === 'play' ? LV[store.lv].name : 'Blue'}`;
+  const [, a, b] = G.share, two = mode === 'watch' || mode === 'menu', pc = v => Math.round(v * 100) + '%';
+  $('tm').style.width = a * 100 + '%'; $('tf').style.width = b * 100 + '%';
+  $('nm').textContent = `${two ? 'Orange' : 'You'} ${pc(a)}`; $('nf').textContent = `${pc(b)} ${mode === 'play' ? LV[store.lv].name : 'Blue'}`;
   const left = G.limit ? Math.max(0, Math.ceil(G.limit - G.t)) : null;
   $('clock').hidden = left === null; if (left !== null) { $('clock').textContent = `${left / 60 | 0}:${String(left % 60).padStart(2, '0')}`; $('clock').classList.toggle('low', left <= 20); }
   $('rate').innerHTML = `Capture the <i>blue HQ</i> · your army grows <b>+${GG.income(G, 1).toFixed(1)}/s</b>`;
@@ -376,7 +415,7 @@ cv.addEventListener('pointerup', e => {
 cv.addEventListener('pointercancel', e => { drags.delete(e.pointerId); picked = []; });
 for (const t of ['gesturestart', 'dblclick', 'contextmenu']) document.addEventListener(t, e => e.preventDefault());
 document.addEventListener('touchmove', e => { if (e.target === cv) e.preventDefault(); }, { passive: false });
-addEventListener('resize', layout);
+addEventListener('resize', () => { layout(); repaint(); });
 addEventListener('keydown', e => { if (e.key === 'Escape' && mode !== 'menu' && !paused) $('pause').onclick(); });
 
 // ---------- drawing
@@ -392,7 +431,8 @@ function rough(x, y, r, seed, j = 0.14) { // a ragged burst
   cx.beginPath(); for (let i = 0; i < 14; i++) { const a = i / 14 * TAU, q = r * (1 - j / 2 + j * hash(seed * 31 + i)); cx.lineTo(x + Math.cos(a) * q, y + Math.sin(a) * q); } cx.closePath();
 }
 // THE rule, drawn: a camp's circle is as big as it grows fast.
-const sizeOf = rate => (2.6 + 4.2 * rate) * view.k;
+const sizeOf = rate => (2.4 + 4.6 * Math.min(rate, 1.8)) * view.k;
+const HQR = 9.5;
 function poly(x, y, r, n, turn = 0) { cx.beginPath(); for (let i = 0; i < n; i++) { const a = i / n * TAU + turn; cx.lineTo(x + Math.cos(a) * r, y + Math.sin(a) * r); } cx.closePath(); }
 function flag(x, y, col) {
   cx.fillStyle = '#15130e'; cx.fillRect(x - 2, y - 24, 4, 24);
@@ -404,7 +444,7 @@ function factory(x, y, s) {
   cx.closePath(); cx.stroke(); cx.fill();
 }
 function drawCamp(c, dt) {
-  const neutral = !c.owner, goal = sizeOf(neutral ? 1 : GG.rate(G, c));
+  const neutral = !c.owner, goal = c.hq && c.hq === c.owner ? HQR * view.k : sizeOf(neutral ? 0.8 : GG.rate(G, c));
   c.r = c.r === undefined || c.rk !== view.k ? goal : c.r + (goal - c.r) * Math.min(1, dt * 6); c.rk = view.k; // captured camps swell or shrink
   const x = X(c.x), y = Y(c.y), r = c.r * (1 + c.flash * 0.18), sel = picked.includes(c.id);
   cx.fillStyle = 'rgba(6,4,2,.5)'; disc(x + 2, y + 4, r + 2); cx.fill();
@@ -415,11 +455,11 @@ function drawCamp(c, dt) {
   c.seen = Math.floor(c.n);
   const f = (now - c.ripple) / 0.6; if (f < 1) { cx.globalAlpha = 0.55 * (1 - f); cx.lineWidth = 3; cx.strokeStyle = LIT[c.owner]; disc(x, y, r + f * 11); cx.stroke(); cx.globalAlpha = 1; }
   const walls = GG.maxWall(c);
-  if (walls) { // walls: a ring of blocks that wears down and is rebuilt
-    const blocks = 10, up = c.wall / walls * blocks;
+  if (walls) { // walls: blocks around the camp. Half a ring per close friend; they wear down and are rebuilt
+    const solid = walls >= 25, blocks = solid ? 10 : Math.min(8, walls / 2), from = -TAU / 4, step_ = TAU / (solid ? 10 : 8), up = c.wall / walls * blocks;
     for (let i = 0; i < blocks; i++) {
-      cx.beginPath(); cx.arc(x, y, r + 7, i / blocks * TAU + 0.07, (i + 1) / blocks * TAU - 0.07);
-      cx.lineWidth = 7; cx.strokeStyle = '#15130e'; cx.stroke(); cx.lineWidth = 4.5; cx.strokeStyle = i < up - 0.3 ? '#d9d2bd' : '#4b4638'; cx.stroke();
+      cx.beginPath(); cx.arc(x, y, r + 7, from + i * step_ + 0.08, from + (i + 1) * step_ - 0.08);
+      cx.lineWidth = solid ? 8 : 7; cx.strokeStyle = '#15130e'; cx.stroke(); cx.lineWidth = solid ? 5.5 : 4.5; cx.strokeStyle = i < up - 0.3 ? '#e8e0c8' : '#4b4638'; cx.stroke();
     }
   }
   if (c.kind === 'factory') { cx.lineWidth = 2; cx.strokeStyle = WARN; poly(x, y, r + 8, 6, now * 0.5); cx.stroke(); factory(x, y - r - 9, 9); }
@@ -441,8 +481,8 @@ function verdict(x, y, r, good, mine) {
 }
 function draw(dt) {
   const k = view.k; cx.clearRect(0, 0, view.w, view.h);
-  cx.drawImage(ground, view.ox, view.oy, GG.W * k, GG.H * k); cx.drawImage(scars, view.ox, view.oy, GG.W * k, GG.H * k);
-  cx.strokeStyle = '#57513c'; cx.lineWidth = 2; cx.strokeRect(view.ox, view.oy, GG.W * k, GG.H * k); drawRocks();
+  if (seen !== G.version) repaint();
+  drawLand(dt);
   for (const c of G.camps) { c.flash = Math.max(0, c.flash - dt * 2.5); drawCamp(c, dt); }
   const mineSide = mode === 'watch' ? 0 : 1;
   for (const t of GG.threats(G)) {
@@ -491,11 +531,16 @@ function preview(d) {
   const p = GG.forecast(G, 1, ids, d.x, d.y, frac), x = X(p.to.x), y = Y(p.to.y);
   for (const c of p.src) arrow(X(c.x), Y(c.y), x, y, p.ok ? '#fff' : 'rgba(180,170,140,.7)');
   let txt;
-  if (p.kind === 'build') { // a ghost camp, the size it would be: it swells as you drag away from home
+  if (p.kind === 'build') {
+    if (p.ok) { // shade exactly the ground it would take
+      const cell = 2.5, after = G.camps.concat({ x: p.to.x, y: p.to.y, owner: 1 }), g = GG.ground(after, cell, G.rocks), cw = cell * view.k;
+      cx.fillStyle = 'rgba(255,226,170,.42)';
+      for (let k = 0; k < g.own.length; k++) if (g.own[k] === after.length - 1) cx.fillRect(view.ox + (k % g.cw) * cw, view.oy + (k / g.cw | 0) * cw, cw + 0.4, cw + 0.4);
+      for (const o of p.near) { cx.lineCap = 'round'; cx.strokeStyle = '#15130e'; cx.lineWidth = 8; cx.beginPath(); cx.moveTo(x, y); cx.lineTo(X(o.x), Y(o.y)); cx.stroke(); cx.strokeStyle = '#e8e0c8'; cx.lineWidth = 4; cx.setLineDash([7, 5]); cx.stroke(); cx.setLineDash([]); }
+    }
     const r = sizeOf(p.rate);
-    disc(x, y, r); cx.fillStyle = 'rgba(255,195,122,.35)'; cx.fill(); cx.lineWidth = 3; cx.strokeStyle = LIT[1]; cx.setLineDash([6, 5]); cx.stroke(); cx.setLineDash([]);
-    const home = G.home[1]; if (home) { cx.lineWidth = 1.5; cx.strokeStyle = 'rgba(255,195,122,.4)'; disc(X(home.x), Y(home.y), Math.hypot(p.to.x - home.x, p.to.y - home.y) * view.k); cx.stroke(); }
-    txt = !p.ok ? 'Too few: a camp costs 5' : `${p.reach > 0.55 ? 'Big: grows fast' : p.reach > 0.25 ? 'Medium' : 'Small: grows slowly'} · ${p.stay} soldiers`;
+    disc(x, y, r); cx.fillStyle = 'rgba(255,195,122,.5)'; cx.fill(); cx.lineWidth = 3; cx.strokeStyle = LIT[1]; cx.setLineDash([6, 5]); cx.stroke(); cx.setLineDash([]);
+    txt = !p.ok ? 'Too few: a camp costs 5' : `Grows at ${Math.round(p.land * 100)}%${p.walls ? ` · +${p.walls} walls` : ' · no walls'}`;
     label(txt, x, Math.max(view.oy + 12, y - r - 40), 18, BONE, true); return;
   }
   if (p.kind === 'join') { label(`Reinforce to ${p.after}`, x, Math.max(view.oy + 12, y - 66), 18, BONE, true); return; }

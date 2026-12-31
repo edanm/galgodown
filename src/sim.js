@@ -1,11 +1,12 @@
 // Galgodown rules + AI. No DOM in here, so matches can be run headless (see tools/tune.cjs).
-//  1. Camps grow soldiers. The farther a camp is from your HQ, the bigger it is and the faster it grows.
-//  2. Drag soldiers from a camp: to empty ground builds a camp, to an enemy attacks, to your own reinforces.
-//  3. Fights are one for one. Capture the enemy HQ to win.
+//  1. Every camp takes the ground around it, and grows as fast as the ground that is its alone.
+//  2. Friendly camps close together share ground (slower) but wall each other in (harder to take).
+//  3. Drag soldiers from a camp: to empty ground builds a camp, to an enemy attacks, to your own reinforces.
+//  4. Fights are one for one. Capture the enemy HQ to win; if time runs out, most ground wins.
 //  Rocks, factories and bunkers are optional extras; a map code restores a map and its extras.
 const GG = (() => {
-  const W = 100, H = 150, SNAP = 8, SPACE = 17, SPEED = 9, GRID = 4;
-  const T = { hq: 1.5, near: 0.3, far: 1.3, factory: 0.7, cap: 60, cost: 5, start: 30, garrison: 10, fort: 50, bunker: 25, mend: 2, speed: SPEED };
+  const W = 100, H = 150, R = 20, SNAP = 7, SPACE = 11, SPEED = 9, GRID = 4, NEAR = 27, CELL = 2, FULL = Math.PI * R * R / (CELL * CELL);
+  const T = { hq: 3, grow: 1.1, least: 0.15, factory: 0.7, wall: 8, walls: 2, cap: 60, cost: 5, start: 30, garrison: 10, fort: 30, bunker: 25, mend: 2, speed: SPEED };
   const SIZES = { short: { time: 120 }, normal: { time: 210 }, long: { time: 330 } };
   const d = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
   function rng(seed) {
@@ -51,21 +52,40 @@ const GG = (() => {
   }
   const pathLen = (from, path) => path.reduce((a, [x, y]) => [a[0] + Math.hypot(x - a[1], y - a[2]), x, y], [0, from.x, from.y])[0];
 
-  // ---------- growth: one rule. How far from home decides how big and how fast.
-  const hqOf = (G, o) => G.camps.find(c => c.hq === o);
-  // 0 right next to home, 1 at the far end of the field
-  const reach = (G, o, p) => { const h = G.home[o]; return h ? Math.max(0, Math.min(1, (d(h, p) - 15) / 95)) : 0.3; };
-  const growthAt = (G, o, p) => T.near + (T.far - T.near) * reach(G, o, p);
-  function rate(G, c) {
-    if (!c.owner) return 0;
-    return (c.hq === c.owner ? T.hq : growthAt(G, c.owner, c)) + (c.kind === 'factory' ? T.factory : 0);
+  // ---------- ground. Every spot belongs to the nearest held camp within reach; rocks belong to nobody.
+  function ground(camps, cell, rocks = []) {
+    const cw = Math.round(W / cell), ch = Math.round(H / cell), own = new Int16Array(cw * ch).fill(-1), best = new Float32Array(cw * ch).fill(R * R);
+    for (const k of rocks) for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) if (((x + 0.5) * cell - k.x) ** 2 + ((y + 0.5) * cell - k.y) ** 2 < k.r * k.r) best[y * cw + x] = 0;
+    camps.forEach((c, i) => {
+      if (!c.owner) return;
+      const x0 = Math.max(0, (c.x - R) / cell | 0), x1 = Math.min(cw - 1, (c.x + R) / cell | 0), y0 = Math.max(0, (c.y - R) / cell | 0), y1 = Math.min(ch - 1, (c.y + R) / cell | 0);
+      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+        const q = ((x + 0.5) * cell - c.x) ** 2 + ((y + 0.5) * cell - c.y) ** 2, k = y * cw + x;
+        if (q < best[k]) { best[k] = q; own[k] = i; }
+      }
+    });
+    return { own, best, cw, ch };
   }
+  const neighbours = (camps, c) => c.owner ? camps.filter(o => o !== c && o.owner === c.owner && d(o, c) <= NEAR) : [];
+  // Each camp's land (1 = a whole circle to itself), its neighbours, and each side's share of the field.
+  function survey(G) {
+    const g = ground(G.camps, CELL, G.rocks), n = G.camps.map(() => 0), share = [0, 0, 0];
+    let open = 0; for (let k = 0; k < g.own.length; k++) if (g.best[k] > 0) open++;
+    for (const i of g.own) if (i >= 0) n[i]++;
+    G.camps.forEach((c, i) => { c.land = Math.min(1, n[i] / FULL); c.friends = neighbours(G.camps, c).length; share[c.owner] += n[i] / open; });
+    G.share = share; G.version = (G.version || 0) + 1;
+  }
+  const hqOf = (G, o) => G.camps.find(c => c.hq === o);
+  // how fast a camp grows: the headquarters is a fast fixed source, the rest live off their own ground
+  const landRate = land => T.grow * Math.max(T.least, land);
+  const rate = (G, c) => !c.owner ? 0 : (c.hq === c.owner ? T.hq : landRate(c.land)) + (c.kind === 'factory' ? T.factory : 0);
+  // walls: fixed for an HQ or bunker, otherwise earned from close friends
+  const maxWall = c => c.hq && c.hq === c.owner ? T.fort : (c.kind === 'bunker' ? T.bunker : 0) + T.wall * Math.min(T.walls, c.friends || 0);
   const grown = (G, c, t) => c.n >= T.cap ? c.n : Math.min(T.cap, c.n + rate(G, c) * t);
   const army = (G, o) => G.camps.concat(G.squads).reduce((s, c) => s + (c.owner === o ? c.n : 0), 0);
   const income = (G, o) => G.camps.reduce((s, c) => s + (c.owner === o && c.n < T.cap ? rate(G, c) : 0), 0);
   const defence = c => c.n + Math.floor(c.wall);
-  const camp = (G, owner, x, y, n, kind = '', hq = 0) => ({ id: G.nid++, owner, x, y, n, kind, hq, wall: hq ? T.fort : kind === 'bunker' ? T.bunker : 0, flash: 0 });
-  const maxWall = c => c.hq && c.hq === c.owner ? T.fort : c.kind === 'bunker' ? T.bunker : 0;
+  const camp = (G, owner, x, y, n, kind = '', hq = 0) => ({ id: G.nid++, owner, x, y, n, kind, hq, wall: hq ? T.fort : kind === 'bunker' ? T.bunker : 0, land: 0, friends: 0, flash: 0 });
 
   // ---------- maps and codes
   const MAPS = ['Open Ground', 'The Ridge', 'Crossroads', 'The Narrows', 'Scattered Rocks', 'Twin Passes'];
@@ -119,6 +139,8 @@ const GG = (() => {
       G.camps = G.camps.filter(c => c.owner || (c.kind === 'factory' ? extras.factories : extras.bunkers));
     }
     for (const o_ of [1, 2]) { const h = hqOf(G, o_); if (h) G.home[o_] = { x: h.x, y: h.y }; }
+    survey(G);
+    for (const c of G.camps) c.wall = maxWall(c);
     return G;
   }
 
@@ -157,7 +179,7 @@ const GG = (() => {
   function arrive(G, q) {
     const c = campAt(G.camps, q.tx, q.ty, SPACE - 1);
     if (!c) {
-      if (q.n > T.cost) { G.camps.push(camp(G, q.owner, q.tx, q.ty, q.n - T.cost)); G.ev.push({ e: 'built', me: q.owner, x: q.tx, y: q.ty }); }
+      if (q.n > T.cost) { G.camps.push(camp(G, q.owner, q.tx, q.ty, q.n - T.cost)); G.ev.push({ e: 'built', me: q.owner, x: q.tx, y: q.ty }); survey(G); }
       else G.ev.push({ e: 'fizzle', me: q.owner, x: q.tx, y: q.ty });
       return;
     }
@@ -168,6 +190,7 @@ const GG = (() => {
       const headquarters = c.hq && c.hq === c.owner;
       c.n = q.n - total; c.wall = 0; c.owner = q.owner; c.flash = 1;
       if (headquarters) { G.over = q.owner; G.why = 'hq'; }
+      survey(G);
     } else {
       c.wall -= Math.min(wall, q.n); c.n = Math.max(0, c.n - Math.max(0, q.n - wall)); c.flash = 0.6;
       G.ev.push({ e: 'hit', me: q.owner, x: c.x, y: c.y, n: q.n });
@@ -179,7 +202,7 @@ const GG = (() => {
     G.t += dt;
     for (const c of G.camps) {
       if (!(G.passive && c.owner === 2)) c.n = grown(G, c, dt);
-      if (maxWall(c)) c.wall = Math.min(maxWall(c), c.wall + T.mend * dt);
+      c.wall = Math.min(maxWall(c), c.wall + T.mend * dt); // walls get rebuilt, and fall when friends are lost
     }
     for (const q of G.squads) {
       let m = T.speed * dt;
@@ -196,7 +219,10 @@ const GG = (() => {
     const due = G.squads.filter(q => q.done && q.n > 0);
     G.squads = G.squads.filter(q => !q.done && q.n > 0);
     for (const q of due) if (!G.over) arrive(G, q);
-    if (!G.over && G.limit && G.t >= G.limit) { G.over = army(G, 1) >= army(G, 2) ? 1 : 2; G.why = 'time'; }
+    if (!G.over && G.limit && G.t >= G.limit) {
+      const gap = G.share[1] - G.share[2];
+      G.over = Math.abs(gap) > 0.003 ? (gap > 0 ? 1 : 2) : army(G, 1) >= army(G, 2) ? 1 : 2; G.why = 'time';
+    }
     if (G.over) G.ev.push({ e: 'over' });
   }
 
@@ -207,7 +233,10 @@ const GG = (() => {
     const out = { to, src, n, eta };
     if (!to.camp) {
       const big = Math.max(0, ...src.map(c => amount(c, frac)));
-      return { ...out, kind: 'build', ok: big > T.cost, stay: Math.max(0, n - T.cost * src.length), rate: growthAt(G, o, to), reach: reach(G, o, to) };
+      const me = { x: to.x, y: to.y, owner: o, kind: '', hq: 0 }, after = G.camps.concat(me), g = ground(after, CELL, G.rocks);
+      let mine = 0; for (const i of g.own) if (i === after.length - 1) mine++;
+      const near = neighbours(after, me), land = Math.min(1, mine / FULL);
+      return { ...out, kind: 'build', ok: big > T.cost, stay: Math.max(0, n - T.cost * src.length), land, rate: landRate(land), near, walls: T.wall * Math.min(T.walls, near.length) };
     }
     if (to.camp.owner === o) return { ...out, kind: 'join', ok: n > 0, after: Math.floor(to.camp.n + n) };
     const c = to.camp, def = Math.floor((G.passive && c.owner === 2 ? c.n : grown(G, c, eta)) + Math.floor(c.wall));
@@ -229,11 +258,11 @@ const GG = (() => {
   // ---------- AI. Same growth, same speed, no hidden bonus. Levels differ in how quickly they act,
   // how noisy their judgement is, how much they keep at home and whether they coordinate.
   const LEVELS = [
-    { name: 'Cadet',       wait: 6,   noise: 0.9,  keep: 0,    defend: 0, team: 2, margin: 1.6, attack: 0.5, far: 0.2 },
-    { name: 'Soldier',     wait: 4,   noise: 0.55, keep: 0.2,  defend: 0, team: 3, margin: 1.4, attack: 0.8, far: 0.5 },
-    { name: 'Toon Leader', wait: 2.6, noise: 0.3,  keep: 0.3,  defend: 1, team: 2, margin: 1.3, attack: 1,   far: 0.8 },
-    { name: 'Commander',   wait: 1.6, noise: 0.15, keep: 0.45, defend: 1, team: 4, margin: 1.2, attack: 1.3, far: 1 },
-    { name: 'Strategos',   wait: 0.9, noise: 0.04, keep: 0.55, defend: 1, team: 6, margin: 1.12, attack: 1.6, far: 1 },
+    { name: 'Cadet',       wait: 6,   noise: 0.9,  keep: 0,    defend: 0, team: 2, margin: 1.6, attack: 0.5, far: 0.2, wall: 0 },
+    { name: 'Soldier',     wait: 4,   noise: 0.55, keep: 0.2,  defend: 0, team: 3, margin: 1.4, attack: 0.8, far: 0.5, wall: 0.3 },
+    { name: 'Toon Leader', wait: 2.6, noise: 0.3,  keep: 0.3,  defend: 1, team: 2, margin: 1.3, attack: 1,   far: 0.8, wall: 0.7 },
+    { name: 'Commander',   wait: 1.6, noise: 0.15, keep: 0.45, defend: 1, team: 4, margin: 1.2, attack: 1.3, far: 1, wall: 1 },
+    { name: 'Strategos',   wait: 0.9, noise: 0.04, keep: 0.55, defend: 1, team: 6, margin: 1.12, attack: 1.6, far: 2, wall: 1.3 },
   ];
   function makeAI(me, level, seed) { return { me, L: { ...LEVELS[level] }, R: rng(seed ^ (me * 7919)), next: 1 + me * 0.15 }; }
   function outlook(G) { // how each camp will stand once everything on the march has landed
@@ -277,25 +306,36 @@ const GG = (() => {
       } else if (c.owner !== me && o.o !== me) { // attack an enemy, or claim a neutral prize
         const g = gather(c, e => Math.ceil((Math.min(T.cap, o.n + rate(G, c) * e) + Math.floor(c.wall)) * L.margin) + 2, 16);
         if (!g || g.eta > left) return;
-        const prize = growthAt(G, me, c) + (c.kind === 'factory' ? T.factory : 0);
+        const prize = 0.6 + (c.kind === 'factory' ? T.factory : 0);
         let worth = 8 + prize * 16 + (c.owner ? rate(G, c) * 14 : 0);
         if (c.hq === foe) worth += 90;
         moves.push({ v: noisy(worth * L.attack / (g.have + 10 + g.eta * 2)), to: c, use: g.use });
       }
     });
-    // build: far spots grow faster, but are dearer to hold
+    // build: a site is worth the growth it adds (after what it takes from my own camps), the ground, and the walls
     const ox = Rnd() * 8, oy = Rnd() * 8, sites = G.camps.concat(G.squads.filter(q => !campAt(G.camps, q.tx, q.ty, SPACE)).map(q => ({ x: q.tx, y: q.ty })));
-    for (let y = 9 + oy; y < H - 8; y += 9) for (let x = 9 + ox; x < W - 8; x += 9) {
-      const p = { x, y };
-      if (sites.some(s => d(s, p) < SPACE + 2) || inRock(G.rocks, x, y, 5)) continue;
+    const cur = ground(G.camps, 4, G.rocks), full = Math.PI * R * R / 16, count = G.camps.map(() => 0);
+    for (const i of cur.own) if (i >= 0) count[i]++;
+    for (let y = 8 + oy; y < H - 7; y += 8) for (let x = 8 + ox; x < W - 7; x += 8) {
+      const p = { x, y, owner: me };
+      if (sites.some(s => d(s, p) < SPACE + 1) || inRock(G.rocks, x, y, 5)) continue;
       let src = null; for (const c of mine) if (spare.get(c) >= T.cost + 4 && (!src || d(c, p) < d(src, p))) src = c;
       if (!src) break;
-      const danger = threat(p), garr = Math.ceil(Math.max(4, danger * L.keep)), cost = T.cost + garr;
+      const taken = new Map(); let got = 0, newGround = 0;
+      const x0 = Math.max(0, (x - R) / 4 | 0), x1 = Math.min(cur.cw - 1, (x + R) / 4 | 0), y0 = Math.max(0, (y - R) / 4 | 0), y1 = Math.min(cur.ch - 1, (y + R) / 4 | 0);
+      for (let j = y0; j <= y1; j++) for (let i = x0; i <= x1; i++) {
+        const k = j * cur.cw + i, q = ((i + 0.5) * 4 - x) ** 2 + ((j + 0.5) * 4 - y) ** 2; if (q >= cur.best[k]) continue;
+        got++; const old = cur.own[k];
+        if (old < 0) newGround += 1; else { taken.set(old, (taken.get(old) || 0) + 1); if (G.camps[old].owner === foe) newGround += 1.8; }
+      }
+      let gain = landRate(Math.min(1, got / full)), starve = 0;
+      for (const [i, n] of taken) { const c = G.camps[i]; if (c.hq) continue; const lost = landRate(Math.min(1, count[i] / full)) - landRate(Math.min(1, (count[i] - n) / full)); if (c.owner === me) gain -= lost; else starve += lost; }
+      const near = mine.filter(c => d(c, p) <= NEAR).length;
+      const danger = threat(p), garr = Math.ceil(Math.max(4, danger * L.keep - T.wall * Math.min(T.walls, near) * L.wall)), cost = T.cost + garr;
       if (cost > spare.get(src)) continue;
       const eta = d(src, p) / T.speed; if (eta > left) continue;
-      const gain = T.near + (growthAt(G, me, p) - T.near) * L.far; // weak players do not value distance
-      const cover = mine.some(c => d(c, p) < 35) ? 1 : 0.75;
-      moves.push({ v: noisy(gain * 22 * cover / (cost + 8 + eta * 2 + L.keep * Math.max(0, danger - garr))), to: p, use: [[src, cost]] });
+      const worth = 18 * gain + 14 * starve * L.far + 0.12 * newGround * L.far + 2.5 * L.wall * Math.min(T.walls, near);
+      moves.push({ v: noisy(worth / (cost + 8 + eta * 2 + L.keep * Math.max(0, danger - garr))), to: p, use: [[src, cost]] });
     }
     moves.sort((a, b) => b.v - a.v);
     let best = moves[0];
@@ -309,6 +349,6 @@ const GG = (() => {
     if (best) for (const [c, k] of best.use) order(G, me, c.id, best.to.x, best.to.y, 0.5, k);
   }
 
-  return { maxWall, EXTRAS, DEFAULTS, encode, decode, T, W, H, SNAP, SPACE, SPEED, SIZES, LEVELS, MAPS, rng, rate, growthAt, reach, army, income, defence, hqOf, route, clear, inRock, campAt, aim, amount, send, newGame, step, forecast, threats, outlook, makeAI, think };
+  return { R, NEAR, ground, survey, neighbours, landRate, maxWall, EXTRAS, DEFAULTS, encode, decode, T, W, H, SNAP, SPACE, SPEED, SIZES, LEVELS, MAPS, rng, rate, army, income, defence, hqOf, route, clear, inRock, campAt, aim, amount, send, newGame, step, forecast, threats, outlook, makeAI, think };
 })();
 if (typeof module !== 'undefined') module.exports = GG;

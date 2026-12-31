@@ -11,13 +11,13 @@ function play(a, b, seed) {
   while (!G.over) {
     GG.think(G, A[k & 1]); GG.think(G, A[1 - (k++ & 1)]); GG.step(G, 0.1);
     for (const e of G.ev) if (e.e in c) c[e.e]++; G.ev.length = 0;
-    const d = GG.army(G, 1) - GG.army(G, 2); if (Math.abs(d) > 10 && Math.sign(d) !== sign) { if (sign) flips++; sign = Math.sign(d); }
+    const d = G.share[1] - G.share[2]; if (Math.abs(d) > 0.03 && Math.sign(d) !== sign) { if (sign) flips++; sign = Math.sign(d); }
   }
-  return { w: G.over, t: G.t, hq: G.why === 'hq', camps: G.camps.length, flips, ...c };
+  return { w: G.over, t: G.t, hq: G.why === 'hq', camps: G.camps.length, g1: G.share[1] * 100, g2: G.share[2] * 100, flips, ...c };
 }
 for (const pair of (process.env.PAIRS || '21 32 43 54').split(' ')) {
   const r = []; for (let i = 0; i < N; i++) r.push(play(pair[0] - 1, pair[1] - 1, 1000 + i * 17));
   const av = f => r.reduce((s, x) => s + f(x), 0) / N, ts = r.map(x => x.t).sort((a, b) => a - b);
   console.log(size, `L${pair[0]} v L${pair[1]}`, 'P1 win', (av(x => x.w === 1) * 100).toFixed(0) + '%', 'len', ts[0].toFixed(0) + '/' + ts[N >> 1].toFixed(0) + '/' + ts[N - 1].toFixed(0),
-    'hq', (av(x => x.hq) * 100).toFixed(0) + '%', 'camps', av(x => x.camps).toFixed(0), 'taken', av(x => x.taken).toFixed(1), 'flips', av(x => x.flips).toFixed(1));
+    'hq', (av(x => x.hq) * 100).toFixed(0) + '%', 'camps', av(x => x.camps).toFixed(0), 'ground', av(x => x.g1).toFixed(0), av(x => x.g2).toFixed(0), 'taken', av(x => x.taken).toFixed(1), 'flips', av(x => x.flips).toFixed(1));
 }

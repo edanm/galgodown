@@ -3,10 +3,11 @@
 A fast real-time territory game for iPhone, inspired by Galcon and Go. `index.html` is the whole game: host it anywhere.
 
 ## Rules
-1. **Capture the enemy HQ** to win. If time runs out, the bigger army wins.
-2. **Bigger circles grow faster.** The farther a camp is from your HQ, the bigger it is.
-3. **Drag from your camps.** To empty ground builds a camp (costs 5), to your own reinforces, to any other attacks. Fights are one for one; an HQ has walls worth 50.
-4. **Extras**, switched per map: rocks (on), factories (on), bunkers (off).
+1. **Capture the enemy HQ** to win. If time runs out, most ground wins.
+2. **Ground grows soldiers.** Each camp takes the ground around it and grows with the ground that is its alone. The HQ grows very fast.
+3. **Close camps build walls** (8 per friendly neighbour, up to 16) but share ground, so they grow slower.
+4. **Drag from your camps.** To empty ground builds a camp (costs 5), to your own reinforces, to any other attacks. Fights are one for one.
+5. **Extras**, switched per map: rocks (on), factories (on), bunkers (off).
 
 ## Map codes
 Six characters: which extras are on, then the seed. Enter one in the menu, or open `?map=CODE`.
@@ -15,9 +16,9 @@ Six characters: which extras are on, then the seed. Enter one in the menu, or op
 Add its name to `EXTRAS` and `DEFAULTS` in `src/sim.js`, build it in `makeMap`, and filter it out in `newGame` when it is off. Up to four fit in the current code format.
 
 ## Design notes
-- The trade-off: far camps grow faster but are far from help, and every soldier sent leaves a camp weaker.
+- The trade-off: spread camps grow fast and claim ground; clustered camps defend each other.
 - Every number lives at the top of `src/sim.js` (`T` and `LEVELS`).
-- Tags: `v0.1` before links and extras; `v0.2` with arrows and supply links, before this simplification.
+- Tags: `v0.1` ground-grows-soldiers, `v0.2` arrows and supply links, `v0.1-no-territory` HQ capture with growth by distance.
 
 ## Deploy
 Put `index.html` in a GitHub repository, then Settings > Pages > Deploy from a branch.
