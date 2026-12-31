@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Galgodown</title>
-<meta name="description" content="A fast real-time territory game inspired by Go: take ground now or build influence for later.">
+<meta name="description" content="A fast real-time strategy game: grow your army, spread out, and capture the enemy headquarters.">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -87,7 +87,7 @@ p{color:var(--dim);max-width:46ch}
 #code{font-family:ui-monospace,Menlo,monospace;font-size:26px;font-weight:700;letter-spacing:.14em;text-align:center;line-height:1.3;-webkit-user-select:text;user-select:text}
 #codein{flex:1;min-width:0;height:46px;font:700 18px ui-monospace,Menlo,monospace;text-transform:uppercase;text-align:center;background:#0d0c09;color:var(--ink);border:1px solid var(--line);border-radius:3px;-webkit-user-select:text;user-select:text}
 #codego{width:90px;flex:none}#codemsg{font-size:13px;margin-top:4px}
-#extras{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+#extras{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px}
 #extras button{height:40px;background:var(--panel);border:1px solid var(--line);border-radius:3px;font-family:var(--cond);text-transform:uppercase;font-size:18px;font-weight:700;color:var(--dim)}
 #extras button::before{content:"☐ "}#extras button[aria-pressed=true]{color:var(--ink);border-color:var(--me)}#extras button[aria-pressed=true]::before{content:"☑ ";color:var(--me)}
 #lv small{margin-left:3px;color:var(--me)}
@@ -127,12 +127,11 @@ p{color:var(--dim);max-width:46ch}
 
  <div class="sheet solid" id="rules" hidden>
   <h2 style="margin-bottom:16px">The rules</h2>
-  <div class="rule"><h3>Win</h3><p>Hold the most ground when time runs out, or take every enemy camp.</p></div>
-  <div class="rule"><h3>Arrows show growth</h3><p>Every camp has one ▲. It gets one more for being alone (no linked neighbour) and one more for being in the enemy’s half, past the middle line. A camp holds up to 60.</p></div>
+  <div class="rule"><h3>Win</h3><p>Capture the enemy headquarters (the flag). If time runs out, the bigger army wins.</p></div>
+  <div class="rule"><h3>Bigger circles grow faster</h3><p>The farther a camp is from your HQ, the bigger it is and the faster it gains soldiers. Far camps are also far from help. A camp holds up to 60.</p></div>
   <div class="rule"><h3>Drag from your camps</h3><p>To empty ground builds a camp (5 soldiers are used up). To your own camp reinforces. To any other camp attacks. Sweep across several camps to send from all of them.</p></div>
-  <div class="rule"><h3>Fights are one for one</h3><p>A green tick means the attack will take the camp, a red cross that it will not. A red ! means one of yours is about to fall.</p></div>
-  <div class="rule"><h3>Extras you can switch</h3><p><b>Supply links:</b> nearby camps send half their soldiers to help each other; an enemy camp on the line cuts it. <b>Factories</b> add growth. <b>Bunkers</b> have walls. <b>Rocks</b> block the way.</p></div>
-  <div class="rule"><h3>Map codes</h3><p>Every map has a six-character code. Enter it to play that map again, or copy a link to share it.</p></div>
+  <div class="rule"><h3>Fights are one for one</h3><p>A green tick means the attack will take the camp, a red cross that it will not. A red ! means one of yours is about to fall. An HQ has walls worth 50 extra defenders.</p></div>
+  <div class="rule"><h3>Extras and maps</h3><p>Switch on rocks (block the way), factories (bigger growth) or bunkers (walls). Every map has a six-character code: enter it to play that map again, or copy a link.</p></div>
   <button class="go" id="rback">Back</button>
  </div>
 
