@@ -4,9 +4,9 @@ const COL = ['#57513c', '#e08a2e', '#6f9fb4'], LIT = ['#8d866c', '#ffc37a', '#b4
 const RGB = [[87, 81, 60], [214, 118, 30], [84, 146, 170]], NAME = ['', 'Orange', 'Blue'];
 const FONT = '"DIN Condensed","Avenir Next Condensed","Oswald","Roboto Condensed","Arial Narrow",Impact,sans-serif';
 const LV = GG.LEVELS;
-let store = { lv: 0, sz: 'normal', snd: true, won: {}, trained: false };
-try { Object.assign(store, JSON.parse(localStorage.galgodown4 || '{}')); } catch {}
-const save = () => { try { localStorage.galgodown4 = JSON.stringify(store); } catch {} };
+let store = { lv: 0, sz: 'normal', snd: true, won: {}, trained: false, extras: { ...GG.DEFAULTS }, code: '' };
+try { Object.assign(store, JSON.parse(localStorage.galgodown5 || '{}')); } catch {}
+const save = () => { try { localStorage.galgodown5 = JSON.stringify(store); } catch {} };
 
 // mode: menu (demo behind it), play, train (tutorial), watch (example game)
 let G, AIs = [], mode = 'menu', paused = false, view = {}, now = 0;
@@ -81,14 +81,13 @@ function crater(x, y, r) { // fighting leaves marks that stay
 // ---------- ground: the colour says whose it is, the brightness how fast that camp grows
 const FC = 1.25, FW = GG.W / FC, FH = GG.H / FC, [fill, fx2] = layer();
 fill.width = FW; fill.height = FH;
-const DIM = [null, [78, 52, 34], [40, 56, 68]], HOT = [null, [255, 150, 24], [48, 180, 240]];
+const TONE = [null, [178, 106, 34], [62, 118, 146]];
 let shown = new Float32Array(FW * FH * 4), goal = new Float32Array(FW * FH * 4), edges = [[], [], []], inner = [], seen = -1;
-const richness = c => Math.max(0, Math.min(1, (GG.rate(c) - 0.3) / 0.55));
 function repaint() {
-  const g = GG.ground(G.camps, FC, G.rocks), own = new Uint8Array(FW * FH), tone = G.camps.map(c => c.owner ? DIM[c.owner].map((v, i) => v + (HOT[c.owner][i] - v) * richness(c)) : null);
+  const g = GG.ground(G.camps, FC, G.rocks), own = new Uint8Array(FW * FH), tone = G.camps.map(c => TONE[c.owner]);
   for (let k = 0; k < own.length; k++) {
     const i = g.own[k], o = i < 0 ? 0 : G.camps[i].owner; own[k] = o;
-    if (o) { goal[k * 4] = tone[i][0]; goal[k * 4 + 1] = tone[i][1]; goal[k * 4 + 2] = tone[i][2]; } goal[k * 4 + 3] = o ? 190 : 0;
+    if (o) { goal[k * 4] = tone[i][0]; goal[k * 4 + 1] = tone[i][1]; goal[k * 4 + 2] = tone[i][2]; } goal[k * 4 + 3] = o ? 150 : 0;
   }
   edges = [[], [], []]; inner = [];
   for (let y = 0; y < FH; y++) for (let x = 0; x < FW; x++) {
@@ -115,7 +114,12 @@ function drawLand(dt) {
   cx.strokeStyle = 'rgba(12,9,4,.28)'; cx.lineWidth = 1; trace(inner);
   for (const o of [1, 2]) { cx.strokeStyle = COL[o]; cx.lineWidth = 2; trace(edges[o]); }
   cx.strokeStyle = '#57513c'; cx.lineWidth = 2; cx.strokeRect(ox, oy, w, h);
+  // the middle line: a camp on the far side of it grows faster
+  const my = Y(GG.H / 2), two = mode === 'watch' || mode === 'menu';
+  cx.strokeStyle = 'rgba(233,224,200,.45)'; cx.lineWidth = 2; cx.setLineDash([10, 8]); cx.beginPath(); cx.moveTo(ox, my); cx.lineTo(ox + w, my); cx.stroke(); cx.setLineDash([]);
   drawRocks();
+  if (!two) { cx.font = `700 15px ${FONT}`; cx.textAlign = 'left'; cx.textBaseline = 'middle'; cx.fillStyle = 'rgba(243,234,210,.85)'; cx.fillText('THEIR HALF: +1 ▲', ox + 6, my - 10); cx.fillText('YOUR HALF', ox + 6, my + 11); }
+
 }
 // supply lines: these camps will rush to help each other
 function drawLinks() {
@@ -142,9 +146,11 @@ function start(opt) {
 function leave() { step = -1; watch = null; unmark(); $('card').hidden = true; }
 let last = {};
 function match(o = {}) {
-  leave(); mode = 'play'; last = { size: store.sz, seed: o.seed ?? (Math.random() * 1e9) | 0 };
-  start({ ...last, ai: [GG.makeAI(2, store.lv, last.seed + 5)] });
-  show(); say(`${G.map}. Take the factories and bunkers. Keep your camps linked.`, 5);
+  leave(); mode = 'play'; const code = o.code || store.code;
+  const seed = GG.decode(code)?.seed ?? 1;
+  store.code = code; save(); last = { size: store.sz, code };
+  start({ ...last, ai: [GG.makeAI(2, store.lv, seed + 5)] });
+  show(); say(`${G.extras.rocks ? G.map : 'Open field'} · map ${G.code}. Hold the most ground.`, 4);
 }
 function attract() {
   leave(); mode = 'menu'; const seed = (Math.random() * 1e9) | 0;
@@ -155,26 +161,25 @@ function attract() {
 const at = (x, y, o = 1) => G.camps.find(c => c.owner === o && Math.hypot(c.x - x, c.y - y) < 6);
 const quiet = () => !G.squads.length;
 const SCENES = {
-  grow: { camps: [[1, 50, 118, 22, 'bunker'], [2, 50, 26, 22, 'bunker']] },
+  grow: { camps: [[1, 50, 118, 22], [2, 50, 26, 22]] },
   link: { camps: [[1, 50, 108, 8], [1, 50, 132, 24], [2, 50, 62, 15]] },
   attack: { camps: [[1, 32, 112, 34], [2, 68, 74, 16], [2, 62, 22, 20]] },
-  cut: { camps: [[1, 50, 118, 40], [2, 36, 60, 16], [2, 64, 60, 16]] },
   prize: { camps: [[1, 30, 118, 36], [0, 56, 80, 10, 'factory'], [2, 70, 26, 22]] },
   defend: { camps: [[1, 30, 118, 6], [1, 72, 100, 40], [2, 40, 40, 34]] },
   gang: { camps: [[1, 22, 104, 24], [1, 78, 104, 24], [2, 50, 66, 34], [2, 50, 20, 20]] },
 };
 // from/to: where the player must drag. goal: how we know it worked. run: time passes while reading.
 const STEPS = [
-  { scene: 'grow', run: true, title: 'Camps make soldiers', text: 'You are <b style="color:var(--me)">orange</b>. The big number is the soldiers in the camp. The thick blocks around it are <b>walls</b>: extra defence.' },
-  { title: 'Build a camp', text: 'Drag from your camp to the circle. Half your soldiers march out. 5 are used up digging in.', from: [50, 118], to: [72, 104], goal: () => at(72, 104) },
-  { run: true, title: 'Ground is growth', text: 'Each camp grows from the ground around it. <b>Bright ground grows fast, dull ground slowly</b>: camps squeezed together share it.' },
-  { scene: 'link', run: true, title: 'Linked camps help', text: 'The line is a <b>supply link</b> between nearby camps. Blue is attacking your small camp. Watch the other one rush soldiers in.', enemy: [[50, 62], [50, 108], 1] },
+  { scene: 'grow', run: true, title: 'Camps make soldiers', text: 'You are <b style="color:var(--me)">orange</b>. The number is the soldiers in your camp. The <b>▲ arrows</b> show how fast it grows. A camp that is alone shows two.' },
+  { title: 'Build near home', text: 'Drag from your camp to the circle. Close camps <b>link</b> and help each other, so each grows at only <b>▲</b>. 5 soldiers are used up digging in.', from: [50, 118], to: [72, 104], goal: () => at(72, 104) },
+  { title: 'Build far out', text: 'Now build away from your friends. Alone means <b>▲▲</b>: faster growth, but nobody will come to help it.', top: 32, from: [50, 118], to: [18, 92], goal: () => at(18, 92) },
+  { title: 'Cross the line', text: 'A camp in <b>their half</b> gets one more arrow. <b>▲▲▲</b> is the fastest there is, and the closest to blue’s soldiers.', top: 32, from: [50, 118], to: [62, 56], goal: () => at(62, 56) },
+  { scene: 'link', run: true, title: 'Linked camps help', text: 'The line is a <b>supply link</b>. Blue is attacking your small camp. Watch the other one rush soldiers in.', enemy: [[50, 62], [50, 108], 1] },
   { scene: 'attack', title: 'Attack', text: 'Fights are one for one. Tap <b>Send all</b>, then drag to the blue camp and <b>hold</b>: a green tick means you take it, a red cross means you fall short.', from: [32, 112], to: [68, 74], needAll: true, goal: () => at(68, 74) },
-  { scene: 'cut', title: 'Cut their link', text: 'These two camps help each other, so each is hard to take. Build a camp <b>on the line</b> between them to cut it.', from: [50, 118], to: [50, 60], goal: () => at(50, 60) },
-  { scene: 'prize', title: 'Prizes', text: 'A <b>factory</b> makes soldiers far faster. A <b>bunker</b> has walls. They start grey, held by no one. Send all and take the factory.', from: [30, 118], to: [56, 80], needAll: true, goal: () => at(56, 80) },
+  { scene: 'prize', title: 'Prizes', text: 'A <b>factory</b> (chimney) adds a lot of growth. It starts grey, held by no one. Send all and take it.', from: [30, 118], to: [56, 80], needAll: true, goal: () => at(56, 80) },
   { scene: 'defend', title: 'You are exposed!', text: 'Sending soldiers leaves a camp weak. The red <b>!</b> means your camp will fall. Send help from the big camp.', from: [72, 100], to: [30, 118], enemy: [[40, 40], [30, 118], 0.8], goal: () => quiet() && at(30, 118) },
   { scene: 'gang', title: 'Strike together', text: 'Neither camp can win alone. Tap <b>Send all</b>, start on one camp, <b>sweep across the other</b>, and release on blue.', from: [22, 104], also: [78, 104], to: [50, 66], needAll: true, goal: () => at(50, 66) },
-  { title: 'How to win', text: '<b>Hold the most ground when time runs out</b>, or wipe blue out. Grab prizes, keep camps linked, cut blue’s lines. Spreading too thin gets you picked off.', next: 'Play', alt: 'Watch a game' },
+  { title: 'How to win', text: '<b>Hold the most ground when time runs out</b>, or wipe blue out. Far and forward camps grow your army faster. Close camps keep it safe.', next: 'Play', alt: 'Watch a game' },
 ];
 function tutorial(i) {
   const S = STEPS[i];
@@ -183,6 +188,7 @@ function tutorial(i) {
     leave(); mode = 'train'; start({ ...SCENES[STEPS[j].scene], limit: 0, passive: true });
   }
   step = i; stepDone = 0; stepData = { sent: false }; drags.clear(); picked = []; unmark(); setFrac(0.5);
+  if (S.top) at(50, 118).n = S.top;
   if (S.enemy) { const [a, b, f] = S.enemy, from = at(a[0], a[1], 2); GG.send(G, 2, from.id, b[0], b[1], 1, Math.floor(from.n * f)); }
   show(); card(S.title, S.text, `${i + 1} / ${STEPS.length}`, S.goal ? null : S.next || 'Next', S.alt);
   if (S.needAll) $('pct').children[1].classList.add('hl');
@@ -217,7 +223,7 @@ function narrate(m) {
   const from = G.camps.find(c => c.id === m.id), p = GG.forecast(G, m.o, [m.id], m.x, m.y, 1), who = NAME[m.o], them = NAME[3 - m.o], keep = Math.floor(from.n - m.count);
   const cost = keep < 4 ? ' The camp it left is nearly empty.' : ` It keeps ${keep} at home.`;
   if (p.kind === 'build') return p.cuts.length ? [`${who} cuts a supply line`, `The ${them.toLowerCase()} camps on that line can no longer help each other.`]
-    : [`${who} builds a camp`, `${p.links.length ? 'Close enough to link, so it has help.' : 'Far out on its own: more ground, but nobody to help it.'}${cost}`];
+    : [`${who} builds a camp`, `${p.alone ? 'Alone: it grows faster but nobody can help it.' : 'Linked: slower, but it has help.'}${p.away ? ' Across the middle line it grows faster still.' : ''} ${'▲'.repeat(p.tier)}${cost}`];
   if (p.kind === 'join') return [`${who} reinforces`, `${m.count} move across to hold that camp or strike from it.${cost}`];
   const k = p.to.camp.kind, what = !p.to.camp.owner ? `a grey ${k}` : `a ${them.toLowerCase()} camp`;
   return [`${who} attacks`, `${m.count} march on ${what}.${k === 'factory' ? ' A factory grows soldiers much faster.' : ''}${cost}`];
@@ -245,7 +251,7 @@ $('cnext').onclick = () => {
   wake(); blast(1400, 0.08, 0.08);
   if (mode === 'watch') return watch.over ? match() : watchNext();
   if (step < STEPS.length - 1) return tutorial(step + 1);
-  store.trained = true; save(); store.lv = 0; store.sz = 'short'; match();
+  store.trained = true; store.lv = 0; store.sz = 'short'; store.code = newCode(); save(); match();
 };
 $('calt').onclick = () => {
   wake();
@@ -262,9 +268,9 @@ function show(id) {
 }
 function press(box, on) { [...box.children].forEach((b, i) => b.setAttribute('aria-pressed', on(i))); }
 function menuUI() {
-  const L = $('lv'); L.innerHTML = LV.map((l, i) => `<button><span class="pips">${LV.map((_, j) => `<i class="${j <= i ? 'on' : ''}"></i>`).join('')}</span>${l.name}<em>${store.won[i] ? 'Beaten' : ''}</em></button>`).join('');
-  [...L.children].forEach((b, i) => b.onclick = () => { store.lv = i; save(); press(L, j => j === i); });
-  press(L, i => i === store.lv);
+  const L = $('lv'); L.innerHTML = LV.map((l, i) => `<button aria-label="${l.name}">${i + 1}${store.won[i] ? '<small>✓</small>' : ''}</button>`).join('');
+  [...L.children].forEach((b, i) => b.onclick = () => { store.lv = i; save(); press(L, j => j === i); $('lvname').textContent = LV[i].name; });
+  press(L, i => i === store.lv); $('lvname').textContent = LV[store.lv].name; mapUI();
   const Z = $('sz'), k = ['short', 'normal', 'long'], t = ['90 sec', '3 min', '5 min'];
   Z.innerHTML = k.map((n, i) => `<button>${n}<small>${t[i]}</small></button>`).join('');
   [...Z.children].forEach((b, i) => b.onclick = () => { store.sz = k[i]; save(); press(Z, j => j === i); });
@@ -273,6 +279,36 @@ function menuUI() {
   const known = store.trained || Object.keys(store.won).length; // newcomers are steered to the tutorial
   $('train').className = known ? 'alt' : 'go'; $('play').className = known ? 'go' : 'alt';
 }
+function newCode() { return GG.newGame({ extras: store.extras }).code; }
+function drawMap() { // a thumbnail of the chosen map
+  const M = GG.newGame({ code: store.code }), c = $('mapview'), g = c.getContext('2d'), k = c.width / GG.W;
+  g.fillStyle = '#39342a'; g.fillRect(0, 0, c.width, c.height);
+  g.strokeStyle = 'rgba(233,224,200,.4)'; g.setLineDash([6, 5]); g.beginPath(); g.moveTo(0, c.height / 2); g.lineTo(c.width, c.height / 2); g.stroke(); g.setLineDash([]);
+  for (const o of M.rocks) { g.fillStyle = '#8a8373'; g.beginPath(); g.arc(o.x * k, o.y * k, o.r * k, 0, 6.3); g.fill(); }
+  for (const o of M.camps) {
+    const x = o.x * k, y = o.y * k; g.fillStyle = o.owner ? COL[o.owner] : o.kind === 'factory' ? WARN : '#d9d2bd';
+    g.beginPath(); if (o.kind === 'factory') g.rect(x - 5 * k, y - 5 * k, 10 * k, 10 * k); else g.arc(x, y, (o.owner ? 7 : 5) * k, 0, 6.3); g.fill();
+    if (o.kind === 'bunker') { g.strokeStyle = '#d9d2bd'; g.lineWidth = 2; g.beginPath(); g.arc(x, y, 8 * k, 0, 6.3); g.stroke(); }
+  }
+}
+function setCode(code) { const m = GG.decode(code); if (!m) return false; store.extras = m.extras; store.code = GG.encode(m.seed, m.extras); save(); mapUI(); return true; }
+function mapUI() {
+  if (!GG.decode(store.code)) { store.code = newCode(); save(); }
+  $('code').textContent = store.code;
+  press($('extras'), i => !!store.extras[GG.EXTRAS[i]]); drawMap();
+}
+GG.EXTRAS.forEach(name => { const b = document.createElement('button'); b.textContent = name === 'links' ? 'Supply links' : name[0].toUpperCase() + name.slice(1); b.onclick = () => { // same layout, extra switched on or off
+  wake(); store.extras = { ...store.extras, [name]: !store.extras[name] }; store.code = GG.encode(GG.decode(store.code).seed, store.extras); save(); mapUI(); }; $('extras').append(b); });
+$('newmap').onclick = () => { wake(); store.code = newCode(); save(); mapUI(); };
+$('entercode').onclick = () => { $('codebox').hidden = !$('codebox').hidden; if (!$('codebox').hidden) { $('codein').value = ''; $('codemsg').textContent = ''; $('codein').focus(); } };
+$('codego').onclick = () => { if (setCode($('codein').value)) { $('codebox').hidden = true; } else $('codemsg').textContent = 'Not a map code. They are six letters and numbers.'; };
+$('codein').addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') $('codego').click(); });
+function copyLink() {
+  const url = location.origin + location.pathname + '?map=' + (mode === 'menu' ? store.code : G.code), b = this;
+  const done = t => { const old = b.textContent; b.textContent = t; setTimeout(() => b.textContent = old, 1400); };
+  (navigator.clipboard ? navigator.clipboard.writeText(url) : Promise.reject()).then(() => done('Copied'), () => done(url.split('?')[1]));
+}
+$('copy').onclick = copyLink; $('copy2').onclick = copyLink;
 function setFrac(f) { frac = f; press($('pct'), i => (i ? 1 : 0.5) === f); }
 ['Send half', 'Send all'].forEach((t, i) => { const b = document.createElement('button'); b.textContent = t; b.onclick = () => { wake(); b.classList.remove('hl'); setFrac(i ? 1 : 0.5); }; $('pct').append(b); });
 setFrac(0.5);
@@ -282,9 +318,9 @@ $('example').onclick = () => { wake(); watchGame(); };
 $('how').onclick = () => { back = 'menu'; show('rules'); };
 $('help').onclick = () => { back = 'stop'; show('rules'); };
 $('rback').onclick = () => show(back);
-$('pause').onclick = () => { paused = true; drags.clear(); picked = []; show('stop'); };
+$('pause').onclick = () => { paused = true; drags.clear(); picked = []; $('pcode').textContent = mode === 'play' ? 'Map ' + G.code : ''; $('copy2').hidden = mode !== 'play'; show('stop'); };
 $('resume').onclick = () => { paused = false; show(); if (mode === 'watch') $('card').hidden = !watch.waiting; };
-$('restart').onclick = () => { if (mode === 'train') { mode = 'menu'; tutorial(0); } else if (mode === 'watch') watchGame(); else match({ seed: last.seed }); };
+$('restart').onclick = () => { if (mode === 'train') { mode = 'menu'; tutorial(0); } else if (mode === 'watch') watchGame(); else match({ code: last.code }); };
 $('quit').onclick = $('e3').onclick = () => { menuUI(); attract(); };
 $('snd').onclick = () => { store.snd = !store.snd; save(); menuUI(); wake(); };
 document.addEventListener('visibilitychange', () => { if (document.hidden && mode !== 'menu' && !ending && $('stop').hidden && $('end').hidden && $('rules').hidden) $('pause').onclick(); });
@@ -303,8 +339,8 @@ function finish() {
   const camps = o => G.camps.filter(c => c.owner === o).length;
   $('stats').innerHTML = `<span></span><b>You</b><b>${LV[store.lv].name}</b><span>Ground</span><b>${pc(G.share[1])}</b><b>${pc(G.share[2])}</b><span>Camps</span><b>${camps(1)}</b><b>${camps(2)}</b><span>Camps captured</span><b>${stat.taken[1]}</b><b>${stat.taken[2]}</b><span>Soldiers sent</span><b>${stat.sent[1]}</b><b>${stat.sent[2]}</b>`;
   const up = w && store.lv < 4;
-  $('e1').textContent = up ? `Face the ${LV[store.lv + 1].name}` : 'Fight again'; $('e1').onclick = () => { if (up) { store.lv++; save(); } match(); };
-  $('e2').textContent = 'Same field'; $('e2').onclick = () => match({ seed: last.seed }); show('end');
+  $('e1').textContent = up ? `Face the ${LV[store.lv + 1].name}` : 'Fight again'; $('e1').onclick = () => { if (up) { store.lv++; store.code = newCode(); save(); } else { store.code = newCode(); save(); } match(); };
+  $('e2').textContent = 'Same map'; $('e2').onclick = () => match({ code: last.code }); $('ecode').textContent = 'Map ' + G.code; show('end');
 }
 function hud() {
   const [, a, b] = G.share, pc = v => Math.round(v * 100) + '%';
@@ -312,8 +348,8 @@ function hud() {
   $('nm').textContent = `${mode === 'watch' || mode === 'menu' ? 'Orange' : 'You'} ${pc(a)}`; $('nf').textContent = `${pc(b)} ${mode === 'play' ? LV[store.lv].name : 'Blue'}`;
   const left = G.limit ? Math.max(0, Math.ceil(G.limit - G.t)) : null;
   $('clock').hidden = left === null; if (left !== null) { $('clock').textContent = `${left / 60 | 0}:${String(left % 60).padStart(2, '0')}`; $('clock').classList.toggle('low', left <= 15); }
-  const lead = Math.round((a - b) * 100);
-  $('rate').innerHTML = mode === 'watch' ? `Brighter ground grows soldiers faster` : lead > 0 ? `<b>You are winning</b> by ${lead}% of the field` : lead < 0 ? `<i>Blue is winning</i> by ${-lead}% of the field` : 'Level. Hold more ground to win';
+  const lead = Math.round((a - b) * 100), up = `+${GG.income(G, 1).toFixed(1)}/s · `;
+  $('rate').innerHTML = mode === 'watch' ? `More ▲ means faster growth` : up + (lead > 0 ? `<b>You are winning</b> by ${lead}% of the field` : lead < 0 ? `<i>Blue is winning</i> by ${-lead}% of the field` : 'level on ground');
 }
 
 // ---------- effects and events
@@ -425,6 +461,13 @@ function factory(x, y, s) { // chimneys and a saw-tooth roof
   [[-1, 0.6], [-1, -0.2], [-0.4, 0.15], [-0.4, -0.2], [0.2, 0.15], [0.2, -0.9], [0.55, -0.9], [0.55, -0.2], [1, -0.2], [1, 0.6]].forEach(([a, b]) => cx.lineTo(x + a * s, y + b * s));
   cx.closePath(); cx.stroke(); cx.fill();
 }
+// how fast a camp grows, as one to three arrows
+const PACE = [null, '#e9e0c8', '#ffd23c', '#ff8438'];
+function arrows(x, y, n, s = 7.5) {
+  const w = n * s * 1.7 + 5;
+  cx.fillStyle = 'rgba(14,12,8,.9)'; cx.fillRect(x - w / 2, y - s * 0.95, w, s * 1.9);
+  for (let i = 0; i < n; i++) { const ax = x + (i - (n - 1) / 2) * s * 1.7; cx.fillStyle = PACE[n]; cx.beginPath(); cx.moveTo(ax, y - s * 0.6); cx.lineTo(ax + s * 0.75, y + s * 0.55); cx.lineTo(ax - s * 0.75, y + s * 0.55); cx.closePath(); cx.fill(); }
+}
 function drawCamp(c) {
   const x = X(c.x), y = Y(c.y), r = campR(c.n) * (1 + c.flash * 0.22), sel = picked.includes(c.id), neutral = !c.owner;
   cx.fillStyle = 'rgba(6,4,2,.5)'; disc(x + 2, y + 4, r + 2); cx.fill();
@@ -440,7 +483,7 @@ function drawCamp(c) {
   if (c.kind === 'factory') { cx.lineWidth = 2; cx.strokeStyle = WARN; poly(x, y, r + 8, 6, now * 0.5); cx.stroke(); factory(x, y - r - 9, 9); }
   if (sel) { cx.lineWidth = 3; cx.strokeStyle = '#fff'; cx.setLineDash([7, 5]); cx.lineDashOffset = -now * 24; disc(x, y, r + 13); cx.stroke(); cx.setLineDash([]); }
   label(String(Math.floor(c.n)), x, y, Math.max(19, Math.min(30, r * 1.3)), neutral ? '#e9e0c8' : '#fff');
-  if (c.n >= GG.T.cap) label('FULL', x, y + r + 12, 13, WARN);
+  if (c.owner) { if (c.n >= GG.T.cap) label('FULL', x, y + r + 11, 13, WARN); else arrows(x, y + r + 10, c.tier); }
 }
 // A big green tick or red cross on anything under attack: will it fall?
 function verdict(x, y, r, good, mine) {
@@ -507,6 +550,11 @@ function preview(d) {
   if (!inBoard(d.x, d.y)) return;
   const ids = sources(d); if (!ids.length) return;
   const p = GG.forecast(G, 1, ids, d.x, d.y, frac), x = X(p.to.x), y = Y(p.to.y);
+  if (p.kind === 'build') { // inside a circle a new camp would link; outside it is on its own
+    cx.lineWidth = 1.5; cx.setLineDash([5, 6]); cx.strokeStyle = 'rgba(255,195,122,.55)';
+    for (const c of G.camps) if (c.owner === 1) { disc(X(c.x), Y(c.y), GG.LINK * view.k); cx.stroke(); }
+    cx.setLineDash([]);
+  }
   for (const c of p.src) arrow(X(c.x), Y(c.y), x, y, p.ok ? '#fff' : 'rgba(180,170,140,.7)');
   let txt, col = BONE;
   if (p.kind === 'build') {
@@ -515,7 +563,8 @@ function preview(d) {
       for (const l of p.links) { const o = l.a.x === p.to.x && l.a.y === p.to.y ? l.b : l.a; cx.strokeStyle = '#7ddc6a'; cx.lineWidth = 4; cx.beginPath(); cx.moveTo(x, y); cx.lineTo(X(o.x), Y(o.y)); cx.stroke(); }
       for (const l of p.cuts) { cx.strokeStyle = '#ff6a4c'; cx.lineWidth = 3; cx.beginPath(); cx.moveTo(X(l.a.x), Y(l.a.y)); cx.lineTo(X(l.b.x), Y(l.b.y)); cx.stroke(); }
     }
-    txt = !p.ok ? 'Too few: a camp costs 5' : p.cuts.length ? 'Cuts their supply line!' : p.links.length ? `New camp of ${p.stay}, linked` : `New camp of ${p.stay}, on its own`;
+    txt = !p.ok ? 'Too few: a camp costs 5' : p.cuts.length ? 'Cuts their supply line!' : `Camp of ${p.stay} · ${p.alone ? 'alone' : 'linked'}${p.away ? ', in their half' : ''}`;
+    if (p.ok) arrows(x, y + 20, p.tier, 9);
   } else if (p.kind === 'join') txt = `Reinforce to ${p.after}`;
   else {
     verdict(x, y, campR(p.to.camp.n), p.wins);
@@ -561,5 +610,6 @@ let prev = 0;
 function loop(t) { requestAnimationFrame(loop); const dt = Math.min(0.1, (t - prev) / 1000 || 0); prev = t; if (!document.hidden && $('rules').hidden) tick(dt); }
 
 window.GGView = { X, Y, get G() { return G; }, get step() { return step; }, get watch() { return watch; } };
-menuUI(); attract(); requestAnimationFrame(loop);
+const linked = new URLSearchParams(location.search).get('map'); // a shared link opens on that map
+menuUI(); if (linked) setCode(linked); attract(); requestAnimationFrame(loop);
 })();

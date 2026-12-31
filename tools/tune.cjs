@@ -5,7 +5,7 @@ Object.assign(GG.T, JSON.parse(process.env.T || '{}'));
 const N = +process.argv[2] || 30, size = process.argv[3] || 'normal';
 const oa = JSON.parse(process.env.A || '{}'), ob = JSON.parse(process.env.B || '{}');
 function play(a, b, seed) {
-  const G = GG.newGame({ size, seed }), A = [GG.makeAI(1, a, seed), GG.makeAI(2, b, seed + 5)];
+  const G = GG.newGame({ size, seed, extras: JSON.parse(process.env.X || '{}') }), A = [GG.makeAI(1, a, seed), GG.makeAI(2, b, seed + 5)];
   Object.assign(A[0].L, oa); Object.assign(A[1].L, ob);
   const c = { built: 0, taken: 0, hit: 0, clash: 0, help: 0 }; let flips = 0, sign = 0, k = 0;
   while (!G.over) {
